@@ -66,7 +66,7 @@ At `deploy_timeout` the command and everything it started get SIGTERM. They have
 trap 'docker start my-app-old; exit 1' TERM
 ```
 
-The shell runs the trap when the command it waits for has ended, which also got the signal. The error then starts with `deploy_timeout reached`.
+The shell runs the trap when the command it waits for has ended, which also got the signal. Docker itself goes on with what it was asked to do: a container that is just being replaced can still look healthy and stop a moment later, so do not remove its stand-in in the cleanup. The error then starts with `deploy_timeout reached`.
 
 Wait until the containers are healthy before the deploy counts as done:
 

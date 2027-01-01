@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"os"
 	"os/exec"
 	"syscall"
 	"time"
@@ -17,7 +18,7 @@ var (
 
 // runGroup is cmd.Run for a command in a process group of its own. When its
 // context ends, the WHOLE group gets SIGTERM, and SIGKILL if a part of it still
-// runs after termGrace. runGroup returns only when the group is gone.
+// runs after termGrace. It then returns only when the group has ended or was killed.
 //
 // Without the group, cancelling `sh -c "./rolling-deploy.sh"` ends only the `sh`;
 // the script and the `docker build` / `docker compose` it spawned are reparented
@@ -33,7 +34,9 @@ func runGroup(cmd *exec.Cmd) error {
 		// that still prints would die of that.
 		cmd.WaitDelay = termGrace + killGrace
 		group := -cmd.Process.Pid
-		if err := syscall.Kill(group, syscall.SIGTERM); err != nil {
+		if err := syscall.Kill(group, syscall.SIGTERM); err == syscall.ESRCH {
+			return os.ErrProcessDone // it ended by itself just now, which is no error
+		} else if err != nil {
 			return err
 		}
 		gone = make(chan struct{})
