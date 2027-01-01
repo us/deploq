@@ -203,7 +203,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 	}
 	gated := isGated(project, webhookSHA, d.statusChecker != nil)
 	if gated {
-		d.locker.SetStep(projectName, "status_check")
+		d.locker.SetPhase(projectName, "status_check")
 		slog.Info("waiting for CI status checks", "project", projectName, "sha", webhookSHA, "required", project.RequiredCheckNames)
 		ri, err := d.getRepoInfo(ctx, project.Path)
 		if err != nil {
@@ -217,7 +217,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 	}
 
 	// Step 1: git fetch
-	d.locker.SetStep(projectName, "git_fetch")
+	d.locker.SetPhase(projectName, "git_fetch")
 	slog.Info("git fetch", "project", projectName)
 	output, err := GitFetch(ctx, project.Path, project.Branch)
 	if err != nil {
@@ -232,7 +232,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 	// to the branch tip would let a commit pushed during the (minutes-long) CI
 	// wait ship without ever being gated (TOCTOU). Every other path (release
 	// events + CLI, both empty-SHA) keeps the branch reset unchanged.
-	d.locker.SetStep(projectName, "git_reset")
+	d.locker.SetPhase(projectName, "git_reset")
 	slog.Info("git reset", "project", projectName)
 	if gated {
 		output, err = GitResetToSHA(ctx, project.Path, webhookSHA)
@@ -249,7 +249,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 	if err != nil {
 		return Result{Step: "git_sha", Err: err}
 	}
-	d.locker.SetSHA(projectName, sha)
+	d.locker.SetCommit(projectName, sha)
 
 	// Steps 4+5: custom deploy command OR built-in docker compose build+up.
 	if project.DeployCommand != "" {
@@ -257,7 +257,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 	}
 
 	// Step 4: docker compose build
-	d.locker.SetStep(projectName, "compose_build")
+	d.locker.SetPhase(projectName, "compose_build")
 	slog.Info("docker compose build", "project", projectName)
 	output, err = ComposeBuild(ctx, project.Path, project.ComposeFile)
 	if err != nil {
@@ -270,7 +270,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 	}
 
 	// Step 5: docker compose up
-	d.locker.SetStep(projectName, "compose_up")
+	d.locker.SetPhase(projectName, "compose_up")
 	slog.Info("docker compose up", "project", projectName)
 	output, err = ComposeUp(ctx, project.Path, project.ComposeFile)
 	if err != nil {
@@ -290,7 +290,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 // deploq process environment. stdout and stderr are captured and logged on failure.
 // A non-zero exit code is a failed deploy (Step: "deploy_command").
 func (d *Deployer) runDeployCommand(ctx context.Context, projectName string, project *config.ProjectConfig, sha string) Result {
-	d.locker.SetStep(projectName, "deploy_command")
+	d.locker.SetPhase(projectName, "deploy_command")
 	slog.Info("deploy command", "project", projectName, "cmd", project.DeployCommand)
 
 	cmd := exec.CommandContext(ctx, "sh", "-c", project.DeployCommand)
@@ -368,7 +368,7 @@ func (d *Deployer) runFailureHook(projectName string, project *config.ProjectCon
 		return
 	}
 
-	d.locker.SetStep(projectName, "on_failure")
+	d.locker.SetPhase(projectName, "on_failure")
 	slog.Info("running on_failure hook", "project", projectName)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
