@@ -2,6 +2,18 @@
 
 All notable changes to deploq are documented here.
 
+## [0.1.2](https://github.com/us/deploq/compare/v0.1.1...v0.1.2) (2027-01-01)
+
+
+### Features
+
+* **server:** show the running and the waiting deploy in the status ([cc9ea15](https://github.com/us/deploq/commit/cc9ea155690b586e62ec259f04dc88969b7aa907))
+
+
+### Bug Fixes
+
+* **server:** keep sha and step in the status for the finished deploy ([90e55d0](https://github.com/us/deploq/commit/90e55d0a60259758606df07a2d141ec0f8dd0fd8))
+
 ## [0.1.1](https://github.com/us/deploq/compare/v0.1.0...v0.1.1) (2027-01-01)
 
 
