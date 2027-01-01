@@ -36,7 +36,10 @@ func (d *Deployer) secrets() []string {
 			values = append(values, strings.Split(value, "\n")...)
 		}
 	}
-	values = slices.DeleteFunc(values, func(v string) bool { return len(strings.TrimSpace(v)) < minSecretLen })
+	for i, v := range values {
+		values[i] = strings.TrimSpace(v)
+	}
+	values = slices.DeleteFunc(values, func(v string) bool { return len(v) < minSecretLen })
 	// Longest first, so that no part of a secret is left when it contains another.
 	slices.SortFunc(values, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
 	return values
