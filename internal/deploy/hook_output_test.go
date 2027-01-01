@@ -64,14 +64,17 @@ func TestFailureHook_OutputShowsNoKnownSecret(t *testing.T) {
 	t.Setenv("DEPLOY_KEY", "first-line-of-key\r\nsecond-line-of-key ")
 	t.Setenv("SLACK_WEBHOOK", "https://hooks.example.com/abc")
 	t.Setenv("SHORT_TOKEN", "none")
+	// Another secret is its beginning: no end of it may stay.
+	t.Setenv("LONG_TOKEN", "the-webhook-secret-and-more")
 
 	got := failingDeploy(t, `echo "login $REGISTRY_PASSWORD"; echo "$DEPLOY_KEY" | tr -d "\r "; echo "post $SLACK_WEBHOOK"
-echo "the-webhook-secret"; echo "clone https://user:hunter2@example.com/a.git"; echo "cache: none"; exit 1`)
+echo "the-webhook-secret"; echo "$LONG_TOKEN"; echo "clone https://user:hunter2@example.com/a.git"; echo "cache: none"; exit 1`)
 
 	want := `login [REDACTED]
 [REDACTED]
 [REDACTED]
 post [REDACTED]
+[REDACTED]
 [REDACTED]
 clone https://[REDACTED]@example.com/a.git
 cache: none`
