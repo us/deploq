@@ -2,6 +2,14 @@
 
 All notable changes to deploq are documented here.
 
+## [0.1.4](https://github.com/us/deploq/compare/v0.1.3...v0.1.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deploy:** hide a token that git repeats from the remote URL ([b235746](https://github.com/us/deploq/commit/b23574612ea3bccbb5c1ba178b53a7af8f26a927))
+* **github:** keep the CI gate working through dots and outages ([feab623](https://github.com/us/deploq/commit/feab623a6191b728db7aa08eb7bca379239e9490))
+
 ## [0.1.3](https://github.com/us/deploq/compare/v0.1.2...v0.1.3) (2027-01-01)
 
 
