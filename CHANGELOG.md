@@ -2,6 +2,18 @@
 
 All notable changes to deploq are documented here.
 
+## [0.1.1](https://github.com/us/deploq/compare/v0.1.0...v0.1.1) (2027-01-01)
+
+
+### Features
+
+* **deploy:** give the failure hook the last lines of the output ([678244e](https://github.com/us/deploq/commit/678244e1e7976c86ff74f3887fb03a354aee2d79))
+
+
+### Bug Fixes
+
+* **deploy:** hide a secret that is printed without its outer spaces ([1f1fd48](https://github.com/us/deploq/commit/1f1fd48af972ec9a041b8dc19c147b903dd55a1e))
+
 ## [0.1.0](https://github.com/us/deploq/compare/v0.0.3...v0.1.0) (2027-01-01)
 
 
