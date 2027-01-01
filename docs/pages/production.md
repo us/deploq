@@ -43,6 +43,14 @@ curl -fsS http://localhost:9090/status/my-app | grep -o '"running":.*'
 
 Do this for each project.
 
+From v0.1.3 on, deploq starts no new deploy once it is told to stop. A commit that was waiting is not deployed after the restart either. The log names it, so send its webhook again:
+
+```
+level=WARN msg="not deployed because deploq is stopping: send it again" project=my-app branch=main sha=abc1234...
+```
+
+A deploy that still waited for its CI checks ends at once as failed, and its failure hook runs. Outside systemd, a second signal (Ctrl+C) ends the running deploy.
+
 ## Reverse Proxy (Caddy)
 
 ```

@@ -126,7 +126,11 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Start deploy (async)
-	isDuplicate, isCoalesced := s.deployer.Deploy(projectName, project, event.SHA)
+	isDuplicate, isCoalesced, err := s.deployer.Deploy(projectName, project, event.SHA)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
 
 	if isDuplicate {
 		respondJSON(w, http.StatusOK, map[string]string{

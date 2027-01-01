@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -30,12 +31,20 @@ type Result struct {
 	output string
 }
 
+// ErrStopping is the answer to a request that came after Stop, and the error of a
+// deploy that only waited for its checks then.
+var ErrStopping = errors.New("deploq is stopping, this commit was not deployed: send it again")
+
 // Deployer orchestrates the deploy pipeline for projects.
 type Deployer struct {
 	cfg           *config.Config
 	locker        *ProjectLocker
-	wg            sync.WaitGroup
 	statusChecker *github.StatusChecker
+
+	// stopCtx ends when no new deploy may start, runCtx when the running ones
+	// have to end too.
+	stopCtx, runCtx context.Context
+	stop, cancelRun context.CancelFunc
 
 	// status tracks last deploy result per project
 	mu     sync.RWMutex
@@ -59,6 +68,8 @@ func New(cfg *config.Config) *Deployer {
 		status:   make(map[string]*Result),
 		repoInfo: make(map[string]*repoInfo),
 	}
+	d.stopCtx, d.stop = context.WithCancel(context.Background())
+	d.runCtx, d.cancelRun = context.WithCancel(context.Background())
 
 	if token := os.Getenv("DEPLOQ_GITHUB_TOKEN"); token != "" {
 		d.statusChecker = github.NewStatusChecker(token)
@@ -76,43 +87,39 @@ func New(cfg *config.Config) *Deployer {
 // this webhook, the running deploy is flagged to rerun once it finishes, which
 // git-resets to origin/main HEAD (the latest commit). Piled-up webhooks thus
 // collapse to a single final deploy of the newest commit.
-func (d *Deployer) Deploy(projectName string, project *config.ProjectConfig, sha string) (isDuplicate bool, isCoalesced bool) {
-	acquired, duplicate := d.locker.TryAcquire(projectName, sha)
-	if duplicate {
-		slog.Info("skipping duplicate sha", "project", projectName, "sha", sha)
-		return true, false
+//
+// The error is ErrStopping after Stop.
+func (d *Deployer) Deploy(projectName string, project *config.ProjectConfig, sha string) (isDuplicate, isCoalesced bool, err error) {
+	markPending := func() bool { return d.locker.MarkPending(projectName, sha) }
+	// A release event has no SHA. Where pushes deploy too, the push of its
+	// commit has its own request, so a second deploy would add nothing, and it
+	// would take the branch tip past the CI gate. Without pushes, the release
+	// is the only request for its commit.
+	if sha == "" && !slices.Contains(project.Trigger, "push") {
+		markPending = func() bool { return d.locker.MarkPendingTip(projectName) }
 	}
-	if !acquired {
-		markPending := func() bool { return d.locker.MarkPending(projectName, sha) }
-		// A release event has no SHA. Where pushes deploy too, the push of its
-		// commit has its own request, so a second deploy would add nothing, and it
-		// would take the branch tip past the CI gate. Without pushes, the release
-		// is the only request for its commit.
-		if sha == "" && !slices.Contains(project.Trigger, "push") {
-			markPending = func() bool { return d.locker.MarkPendingTip(projectName) }
+	for {
+		acquired, duplicate := d.locker.TryAcquire(projectName, sha)
+		if duplicate {
+			slog.Info("skipping duplicate sha", "project", projectName, "sha", sha)
+			return true, false, nil
+		}
+		if acquired {
+			break
 		}
 		// A deploy is in progress — coalesce this request onto it rather than
-		// dropping it. MarkPending can only fail if the slot freed in the race
-		// window since TryAcquire; retry once to start a fresh deploy then.
+		// dropping it. This fails if the slot freed since TryAcquire: try again.
 		if markPending() {
 			slog.Info("deploy in progress; coalesced (will redeploy latest)", "project", projectName, "sha", sha)
-			return false, true
+			return false, true, nil
 		}
-		acquired, duplicate = d.locker.TryAcquire(projectName, sha)
-		if duplicate {
-			return true, false
-		}
-		if !acquired {
-			// Lost the retry race to another goroutine that just acquired; it
-			// will pick up our pending flag. Treat as coalesced.
-			markPending()
-			return false, true
+		if d.locker.Stopped() {
+			logNotDeployed(projectName, project.Branch, sha)
+			return false, false, ErrStopping
 		}
 	}
 
-	d.wg.Add(1)
 	go func() {
-		defer d.wg.Done()
 		// nextSHA carries a SHA into the run for the optional CI status-check
 		// gate + duplicate recording. On the GATED path run() resets to that
 		// EXACT SHA (see run() Step 2) so the deploy lands on the commit whose
@@ -131,7 +138,7 @@ func (d *Deployer) Deploy(projectName string, project *config.ProjectConfig, sha
 		}
 	}()
 
-	return false, false
+	return false, false, nil
 }
 
 // runGuarded runs one deploy iteration under its own timeout context and records
@@ -139,7 +146,7 @@ func (d *Deployer) Deploy(projectName string, project *config.ProjectConfig, sha
 // failed Result so the caller's loop always reaches FinishOrRerun and releases
 // the single-flight slot (a panic can never wedge a project's deploys).
 func (d *Deployer) runGuarded(projectName string, project *config.ProjectConfig, sha string) (result Result) {
-	deployCtx, cancel := context.WithTimeout(context.Background(), project.DeployTimeout)
+	deployCtx, cancel := context.WithTimeout(d.runCtx, project.DeployTimeout)
 	defer cancel()
 	defer func() {
 		if r := recover(); r != nil {
@@ -154,7 +161,7 @@ func (d *Deployer) runGuarded(projectName string, project *config.ProjectConfig,
 	duration := time.Since(start).Round(time.Millisecond)
 	d.setStatus(projectName, result)
 	if result.Err != nil {
-		slog.Error("deploy failed", "project", projectName, "step", result.Step, "duration", duration, "error", result.Err)
+		slog.Error("deploy failed", "project", projectName, "sha", cmp.Or(result.SHA, sha), "step", result.Step, "duration", duration, "error", result.Err)
 		d.runFailureHook(projectName, project, result)
 	} else {
 		slog.Info("deploy completed", "project", projectName, "sha", result.SHA, "duration", duration)
@@ -209,8 +216,16 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 		if err != nil {
 			return Result{Step: "status_check", Err: fmt.Errorf("getting repo info: %w", err)}
 		}
-		if err := d.statusChecker.WaitForSuccess(ctx, ri.owner, ri.repo, webhookSHA,
-			project.RequiredCheckNames, project.ChecksDiscoveryTimeout, project.StatusCheckMaxWait); err != nil {
+		// Nothing has changed yet, so a stop can end this wait at once.
+		gateCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(d.stopCtx, cancel)()
+		err = d.statusChecker.WaitForSuccess(gateCtx, ri.owner, ri.repo, webhookSHA,
+			project.RequiredCheckNames, project.ChecksDiscoveryTimeout, project.StatusCheckMaxWait)
+		if d.stopCtx.Err() != nil {
+			err = ErrStopping
+		}
+		if err != nil {
 			return Result{SHA: webhookSHA, Step: "status_check", Err: err}
 		}
 		slog.Info("CI status checks passed", "project", projectName, "sha", webhookSHA)
@@ -330,11 +345,31 @@ func (d *Deployer) runDeployCommand(ctx context.Context, projectName string, pro
 	return Result{SHA: sha, Step: "done"}
 }
 
+// Stop lets the running deploys finish but starts no other one: not those that
+// wait, which it names in the log, and not those that only wait for their checks.
+func (d *Deployer) Stop() {
+	for project, waiting := range d.locker.Stop() {
+		logNotDeployed(project, d.cfg.Projects[project].Branch, waiting.Commit)
+	}
+	d.stop()
+}
+
+// Cancel ends the running deploys.
+func (d *Deployer) Cancel() {
+	d.cancelRun()
+}
+
+// logNotDeployed names a dropped request. Without a SHA it was for the newest
+// commit of the branch.
+func logNotDeployed(project, branch, sha string) {
+	slog.Warn("not deployed because deploq is stopping: send it again", "project", project, "branch", branch, "sha", sha)
+}
+
 // Wait blocks until all active deploys complete or the context is cancelled.
 func (d *Deployer) Wait(ctx context.Context) error {
 	done := make(chan struct{})
 	go func() {
-		d.wg.Wait()
+		d.locker.active.Wait()
 		close(done)
 	}()
 	select {

@@ -125,7 +125,7 @@ func TestDeploy_RequestsDuringARunAreBuiltOnce(t *testing.T) {
 					tip = r.push()
 					sha = tip
 				}
-				if _, coalesced := d.Deploy("p", p, sha); !coalesced {
+				if _, coalesced, _ := d.Deploy("p", p, sha); !coalesced {
 					t.Fatalf("%s during a run was not coalesced", req)
 				}
 			}
@@ -155,7 +155,7 @@ func TestDeploy_FailedCommitCanBeSentAgain(t *testing.T) {
 	d := New(&config.Config{})
 	sha := git(t, r.work, "rev-parse", "HEAD")
 	for range 2 {
-		if duplicate, coalesced := d.Deploy("p", p, sha); duplicate || coalesced {
+		if duplicate, coalesced, _ := d.Deploy("p", p, sha); duplicate || coalesced {
 			t.Fatalf("duplicate=%v coalesced=%v, want a new run", duplicate, coalesced)
 		}
 		waitIdle(t, d)
@@ -192,7 +192,7 @@ func TestDeploy_ReleaseDuringAFailedGateShipsNothing(t *testing.T) {
 	red := r.push()
 	d.Deploy("p", p, red)
 	<-asked
-	if _, coalesced := d.Deploy("p", p, ""); !coalesced {
+	if _, coalesced, _ := d.Deploy("p", p, ""); !coalesced {
 		t.Fatal("release during a run was not coalesced")
 	}
 	close(answer)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -43,10 +44,13 @@ func New(cfg *config.Config, deployer *deploy.Deployer) *Server {
 	return s
 }
 
-// ListenAndServe starts the server with graceful shutdown support.
+// ListenAndServe serves until SIGINT or SIGTERM. Then no new deploy starts, and it
+// returns when the running ones have ended. A second signal ends them, a third one
+// ends deploq itself.
 func (s *Server) ListenAndServe() error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(signals)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -58,21 +62,27 @@ func (s *Server) ListenAndServe() error {
 		if err != http.ErrServerClosed {
 			return err
 		}
-	case <-ctx.Done():
-		slog.Info("shutting down server...")
+	case <-signals:
+		slog.Info("stopping: no new deploy starts, waiting for the running ones (a second signal ends them)")
+		s.deployer.Stop()
+		go func() {
+			<-signals
+			signal.Stop(signals)
+			slog.Warn("second signal: ending the running deploys")
+			s.deployer.Cancel()
+		}()
 
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-
-		if err := s.httpServer.Shutdown(shutdownCtx); err != nil {
-			slog.Error("server shutdown error", "error", err)
-		}
-
-		slog.Info("waiting for active deploys to complete...")
+		// The server goes last, so that the status can be read during the wait.
 		deployCtx, deployCancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer deployCancel()
 		if err := s.deployer.Wait(deployCtx); err != nil {
 			slog.Warn("not all deploys completed during shutdown", "error", err)
+		}
+
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := s.httpServer.Shutdown(shutdownCtx); err != nil {
+			slog.Error("server shutdown error", "error", err)
 		}
 		slog.Info("shutdown complete")
 	}
