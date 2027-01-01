@@ -3,7 +3,7 @@
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/webhook/{project}` | POST | Receive webhook, trigger deploy |
-| `/status/{project}` | GET | Last deploy result |
+| `/status/{project}` | GET | Last finished deploy, and the running and waiting one |
 | `/health` | GET | Health check |
 
 ## POST /webhook/{project}
@@ -35,7 +35,26 @@ Returns the last finished deploy since deploq started. It needs no login, so do 
 }
 ```
 
-A failed deploy has the failed `step` and an `error`. Before the first deploy the answer is `{"status":"no deploys yet"}`.
+A failed deploy has the failed `step` and an `error`. Before the first deploy has finished, the answer has `"status":"no deploys yet"` instead of these fields.
+
+Two more fields are there only while a deploy runs or waits:
+
+```json
+{
+  "status": "no deploys yet",
+  "running": {
+    "sha": "abc1234...",
+    "step": "deploy_command",
+    "since": "2026-03-15T14:30:00Z"
+  },
+  "waiting": {
+    "sha": "def5678..."
+  }
+}
+```
+
+- `running.step` is one of the [steps](failure-hooks.md#environment-variables), `starting` at the very beginning, or `on_failure` while the hook runs.
+- `waiting` starts when the running deploy ends. An empty `sha` means the newest commit of the branch.
 
 ## GET /health
 
