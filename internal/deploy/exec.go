@@ -6,35 +6,51 @@ import (
 	"time"
 )
 
-// killGrace bounds how long Wait blocks on lingering pipe holders after the
-// process group is killed on context cancellation.
-const killGrace = 10 * time.Second
+var (
+	// termGrace is how long a command may clean up after it was asked to end.
+	// Stopping containers often takes 20 to 30 seconds.
+	termGrace = 30 * time.Second
+	// killGrace is how long a process that the command left behind may hold its
+	// output pipe before runGroup returns without it.
+	killGrace = 10 * time.Second
+)
 
-// configureProcessGroup makes cmd the leader of a new process group and, when
-// its context is cancelled (deploy timeout or deploq shutdown), SIGKILLs the
-// WHOLE group instead of just the direct child.
+// runGroup is cmd.Run for a command in a process group of its own. When its
+// context ends, the WHOLE group gets SIGTERM, and SIGKILL if a part of it still
+// runs after termGrace. runGroup returns only when the group is gone.
 //
-// Without this, cancelling `sh -c "./rolling-deploy.sh"` kills only the `sh`;
+// Without the group, cancelling `sh -c "./rolling-deploy.sh"` ends only the `sh`;
 // the script and the `docker build` / `docker compose` it spawned are reparented
 // to init and keep running detached. deploq then thinks the deploy failed,
 // releases the lock, and the next webhook starts a SECOND build that races the
-// orphan — two concurrent compiles fighting for CPU (the load-15 incident).
-// Killing the process group tears the whole tree down so a timeout can't leak a
-// zombie build.
-//
-// WaitDelay ensures cmd.Wait returns promptly even if a descendant still holds
-// the stdout/stderr pipe after the kill.
-func configureProcessGroup(cmd *exec.Cmd) {
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
-	cmd.SysProcAttr.Setpgid = true
-	cmd.Cancel = func() error {
-		if cmd.Process == nil {
-			return nil
-		}
-		// Negative PID = the whole process group led by this child.
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
+// orphan: two concurrent compiles fighting for CPU (the load-15 incident).
+func runGroup(cmd *exec.Cmd) error {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = killGrace
+	var gone chan struct{}
+	cmd.Cancel = func() error {
+		// WaitDelay counts from now on and then closes the output pipe. A cleanup
+		// that still prints would die of that.
+		cmd.WaitDelay = termGrace + killGrace
+		group := -cmd.Process.Pid
+		if err := syscall.Kill(group, syscall.SIGTERM); err != nil {
+			return err
+		}
+		gone = make(chan struct{})
+		go func() {
+			defer close(gone)
+			for end := time.Now().Add(termGrace); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+				if syscall.Kill(group, 0) == syscall.ESRCH {
+					return
+				}
+			}
+			_ = syscall.Kill(group, syscall.SIGKILL)
+		}()
+		return nil
+	}
+	err := cmd.Run()
+	if gone != nil {
+		<-gone
+	}
+	return err
 }

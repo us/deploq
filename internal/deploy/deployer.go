@@ -158,6 +158,10 @@ func (d *Deployer) runGuarded(projectName string, project *config.ProjectConfig,
 
 	start := time.Now()
 	result = d.run(deployCtx, projectName, project, sha)
+	if result.Err != nil && errors.Is(deployCtx.Err(), context.DeadlineExceeded) {
+		// Not "timed out": failure hooks look for that to tell that CI was too slow.
+		result.Err = fmt.Errorf("deploy_timeout reached (%s): %w", project.DeployTimeout, result.Err)
+	}
 	duration := time.Since(start).Round(time.Millisecond)
 	d.setStatus(projectName, result)
 	if result.Err != nil {
@@ -322,14 +326,13 @@ func (d *Deployer) runDeployCommand(ctx context.Context, projectName string, pro
 	out := newLimitedWriter()
 	cmd.Stdout = out
 	cmd.Stderr = out
-	configureProcessGroup(cmd)
 
 	// exec.ErrWaitDelay means the command exited 0 (no timeout/Cancel) but a
 	// child it backgrounded still held the stdout/stderr pipe past WaitDelay.
 	// That is a successful deploy whose script spawned a lingering process — not
 	// a failure — so don't fail the deploy on it. A real timeout instead fires
-	// Cancel and Wait returns the kill error, which is NOT ErrWaitDelay.
-	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+	// Cancel and Wait returns the error of that, which is NOT ErrWaitDelay.
+	if err := runGroup(cmd); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		output := out.String()
 		slog.Error("deploy command failed",
 			"project", projectName,
@@ -421,14 +424,16 @@ func (d *Deployer) runFailureHook(projectName string, project *config.ProjectCon
 		"DEPLOQ_ERROR="+sanitizeEnvValue(errMsg),
 		"DEPLOQ_OUTPUT="+hookOutput(result.output, d.secrets()),
 	)
-	configureProcessGroup(cmd)
+	out := newLimitedWriter()
+	cmd.Stdout = out
+	cmd.Stderr = out
 
-	out, err := cmd.CombinedOutput()
+	err := runGroup(cmd)
 	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		slog.Error("on_failure hook failed",
 			"project", projectName,
 			"error", err,
-			"output", string(out),
+			"output", out.String(),
 		)
 	} else {
 		slog.Info("on_failure hook completed", "project", projectName)
