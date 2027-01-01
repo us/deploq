@@ -50,7 +50,7 @@ projects:
 
 `$VAR` and `${VAR}` are replaced by environment variables in the whole file, comments included, when the config is loaded. A variable that is not set stops the start. Write `$$` for a plain `$`.
 
-`DEPLOQ_PROJECT`, `DEPLOQ_SHA`, `DEPLOQ_STEP` and `DEPLOQ_ERROR` are the exception in `on_failure` and `deploy_command`: unless you set them yourself, they stay as written there, because deploq gives them to your commands. Inside single quotes the shell does not fill them in, so use double quotes.
+`DEPLOQ_PROJECT`, `DEPLOQ_SHA`, `DEPLOQ_STEP`, `DEPLOQ_ERROR` and `DEPLOQ_OUTPUT` are the exception in `on_failure` and `deploy_command`: unless you set them yourself, they stay as written there, because deploq gives them to your commands. Inside single quotes the shell does not fill them in, so use double quotes.
 
 An unknown key is ignored with a warning in the log.
 

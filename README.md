@@ -104,7 +104,7 @@ projects:
         -d "{\"text\":\"Deploy of $DEPLOQ_PROJECT failed at $DEPLOQ_STEP\"}"
 ```
 
-`$VAR` and `${VAR}` are replaced by environment variables when the config is loaded, so secrets stay out of the file. Write `$$` for a plain `$`. `DEPLOQ_PROJECT`, `DEPLOQ_SHA`, `DEPLOQ_STEP` and `DEPLOQ_ERROR` are left for your commands, which get them from deploq.
+`$VAR` and `${VAR}` are replaced by environment variables when the config is loaded, so secrets stay out of the file. Write `$$` for a plain `$`. `DEPLOQ_PROJECT`, `DEPLOQ_SHA`, `DEPLOQ_STEP`, `DEPLOQ_ERROR` and `DEPLOQ_OUTPUT` are left for your commands, which get them from deploq.
 
 Use `deploy_command` to run your own script in place of `docker compose build` and `up -d`. All settings: [Configuration](docs/pages/configuration.md).
 

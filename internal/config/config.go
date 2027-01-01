@@ -203,7 +203,7 @@ func unknownKeys(text string) []string {
 // hookVars are set by deploq itself for on_failure and deploy_command. Each is
 // named in full: with a DEPLOQ_ prefix a forgotten DEPLOQ_SECRET_X would pass as
 // written, and the secret would be a text that everybody can guess.
-var hookVars = []string{"DEPLOQ_PROJECT", "DEPLOQ_SHA", "DEPLOQ_STEP", "DEPLOQ_ERROR"}
+var hookVars = []string{"DEPLOQ_PROJECT", "DEPLOQ_SHA", "DEPLOQ_STEP", "DEPLOQ_ERROR", "DEPLOQ_OUTPUT"}
 
 // hookVarOutsideCommands returns a hook variable that was left as written in a
 // setting no shell ever expands, such as secret or path.
