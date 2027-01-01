@@ -2,6 +2,19 @@
 
 All notable changes to deploq are documented here.
 
+## [0.1.3](https://github.com/us/deploq/compare/v0.1.2...v0.1.3) (2027-01-01)
+
+
+### Features
+
+* **deploy:** let a deploy that ran out of time clean up ([09ced62](https://github.com/us/deploq/commit/09ced62178bb82622fba2b689dc679a8cb57a95e))
+
+
+### Bug Fixes
+
+* **deploy:** keep a deploy that ends right at its limit a success ([3d31759](https://github.com/us/deploq/commit/3d31759793a4738826201be359b6fa09e44bbcef))
+* **server:** start no new deploy after the stop signal ([3930f52](https://github.com/us/deploq/commit/3930f52956eac8b4b43a65581ad4beb9e63b55e0))
+
 ## [0.1.2](https://github.com/us/deploq/compare/v0.1.1...v0.1.2) (2027-01-01)
 
 
