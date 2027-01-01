@@ -20,13 +20,17 @@ var (
 // context ends, the WHOLE group gets SIGTERM, and SIGKILL if a part of it still
 // runs after termGrace. It then returns only when the group has ended or was killed.
 //
+// The group is also a session of its own, without a terminal. Otherwise git or ssh,
+// started by "deploq deploy", would ask there for a password or a host key and hang,
+// because only the foreground group can read the answer. Now they fail and say why.
+//
 // Without the group, cancelling `sh -c "./rolling-deploy.sh"` ends only the `sh`;
 // the script and the `docker build` / `docker compose` it spawned are reparented
 // to init and keep running detached. deploq then thinks the deploy failed,
 // releases the lock, and the next webhook starts a SECOND build that races the
 // orphan: two concurrent compiles fighting for CPU (the load-15 incident).
 func runGroup(cmd *exec.Cmd) error {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.WaitDelay = killGrace
 	var gone chan struct{}
 	cmd.Cancel = func() error {
