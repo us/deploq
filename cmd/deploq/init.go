@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 )
 
 func runInit() error {
@@ -26,7 +28,8 @@ func runInit() error {
 	if err != nil {
 		return fmt.Errorf("failed to get working directory: %w", err)
 	}
-	projectName := filepath.Base(cwd)
+	projectName := toProjectName(filepath.Base(cwd))
+	secretVar := "DEPLOQ_SECRET_" + toEnvName(projectName)
 
 	content := fmt.Sprintf(`# deploq configuration
 # Documentation: https://github.com/us/deploq
@@ -37,18 +40,31 @@ projects:
   %s:
     path: "%s"
     branch: main
-    secret: "${DEPLOQ_SECRET_%s}"
+    secret: "${%s}"
     compose_file: "%s"
     # deploy_timeout: 15m  # optional, default: 15m
-`, projectName, cwd, toEnvName(projectName), composeFile)
+`, projectName, cwd, secretVar, composeFile)
 
 	if err := os.WriteFile(filename, []byte(content), 0644); err != nil {
 		return fmt.Errorf("failed to write %s: %w", filename, err)
 	}
 
 	fmt.Printf("created %s\n", filename)
-	fmt.Println("edit the file and set the required environment variables before running 'deploq serve'")
+	fmt.Println("next, set the webhook secret and check the config:")
+	fmt.Printf("  export %s=\"$(openssl rand -hex 20)\"\n", secretVar)
+	fmt.Printf("  echo \"$%s\"   # the secret to enter in the webhook settings\n", secretVar)
+	fmt.Println("  deploq validate")
 	return nil
+}
+
+var notInProjectName = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+
+// toProjectName turns a folder name into one that the config accepts.
+func toProjectName(folder string) string {
+	if name := strings.Trim(notInProjectName.ReplaceAllString(folder, "-"), "-"); name != "" {
+		return name
+	}
+	return "app"
 }
 
 func toEnvName(s string) string {

@@ -23,6 +23,7 @@ func runDeploy() error {
 		return fmt.Errorf("usage: deploq deploy <project>")
 	}
 	projectName := args[0]
+	warnExtraArgs(args[1:], *configPath)
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {

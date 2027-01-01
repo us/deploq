@@ -51,6 +51,14 @@ func main() {
 	}
 }
 
+// warnExtraArgs says which config is used when arguments are left over: in
+// "deploy app -config other.yaml" the flag comes too late and has no effect.
+func warnExtraArgs(extra []string, configPath string) {
+	if len(extra) > 0 {
+		fmt.Fprintf(os.Stderr, "warning: ignoring %q, using the config %s (flags go before other arguments)\n", extra, configPath)
+	}
+}
+
 func printUsage() {
 	fmt.Fprintf(os.Stderr, `deploq — lightweight git push deploy tool
 
