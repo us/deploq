@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -343,5 +344,42 @@ func TestHandleStatus_AfterDeploy(t *testing.T) {
 	}
 	if resp["timestamp"] == nil || resp["timestamp"] == "" {
 		t.Error("expected timestamp to be populated in status response")
+	}
+}
+
+// GitHub sends forms unless the hook is set to JSON. Its ping must fail then,
+// as every push after it will.
+func TestHandleWebhook_FormPingIsRefusedWithTheReason(t *testing.T) {
+	cfg := testConfig()
+	srv := New(cfg, deploy.New(cfg))
+	body := []byte("payload=%7B%22zen%22%3A%22x%22%7D")
+
+	req := httptest.NewRequest("POST", "/webhook/test-app", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-GitHub-Event", "ping")
+	req.Header.Set("X-Hub-Signature-256", signBody(body, cfg.Projects["test-app"].Secret))
+	w := httptest.NewRecorder()
+	srv.httpServer.Handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "application/json") {
+		t.Errorf("got %d %q, want 400 that names application/json", w.Code, w.Body.String())
+	}
+}
+
+// curl -d says "form" unless told otherwise; JSON sent that way is accepted.
+func TestHandleWebhook_JSONWithAFormHeaderIsRead(t *testing.T) {
+	cfg := testConfig()
+	srv := New(cfg, deploy.New(cfg))
+	body := []byte(`{"zen":"x"}`)
+
+	req := httptest.NewRequest("POST", "/webhook/test-app", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-GitHub-Event", "ping")
+	req.Header.Set("X-Hub-Signature-256", signBody(body, cfg.Projects["test-app"].Secret))
+	w := httptest.NewRecorder()
+	srv.httpServer.Handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("got %d %q, want 200", w.Code, w.Body.String())
 	}
 }

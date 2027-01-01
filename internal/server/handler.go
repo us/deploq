@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/us/deploq/internal/config"
 	"github.com/us/deploq/internal/provider"
@@ -63,6 +64,16 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 			"error", err,
 		)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	// GitHub sends forms unless the hook is set to JSON, and a form cannot be
+	// parsed. Say so, also to the ping, which would otherwise look fine. JSON that
+	// only carries the wrong header (curl -d) goes on.
+	if prov.Name() == "github" && !json.Valid(body) &&
+		strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+		slog.Warn("webhook sends a form, not JSON", "project", projectName)
+		http.Error(w, "invalid payload: set the webhook's content type to application/json", http.StatusBadRequest)
 		return
 	}
 
