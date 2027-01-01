@@ -5,6 +5,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/us/deploq/internal/config"
 	"github.com/us/deploq/internal/deploy"
@@ -39,8 +41,16 @@ func runDeploy() error {
 		return fmt.Errorf("project %q not found in config", projectName)
 	}
 
+	// The commands of the deploy do not get the Ctrl+C of the terminal, so end them
+	// here. A second one ends deploq at once.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	context.AfterFunc(ctx, func() {
+		stop()
+		fmt.Fprintln(os.Stderr, "ending the deploy, its commands have 30 seconds to clean up (a second Ctrl+C does not wait and can leave them running)")
+	})
+
 	deployer := deploy.New(cfg)
-	result := deployer.DeploySync(context.Background(), projectName, project)
+	result := deployer.DeploySync(ctx, projectName, project)
 	if result.Err != nil {
 		return fmt.Errorf("deploy failed at step %q: %w", result.Step, result.Err)
 	}

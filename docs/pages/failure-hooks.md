@@ -35,7 +35,7 @@ The hook receives these env vars:
 | Variable | Description |
 |----------|-------------|
 | `DEPLOQ_PROJECT` | Project name |
-| `DEPLOQ_SHA` | Commit SHA |
+| `DEPLOQ_SHA` | Commit SHA. The requested one if the project folder was not updated yet, empty if the request named none, as a release does |
 | `DEPLOQ_STEP` | Failed step: `status_check`, `git_fetch`, `git_reset`, `git_sha`, `compose_build`, `compose_up`, `deploy_command` or `panic` |
 | `DEPLOQ_ERROR` | Error message (sanitized, max 512 chars) |
 | `DEPLOQ_OUTPUT` | Last lines of the failed command, at most 2000 bytes, after a line `[...]` if something was cut. Empty if there is no output, as for `status_check` |

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -53,6 +54,10 @@ type Deployer struct {
 	// repoInfo caches remote URL parsing per project path
 	repoMu   sync.Mutex
 	repoInfo map[string]*repoInfo
+
+	// gitTurns has one slot for each clone, see lockClone
+	gitMu    sync.Mutex
+	gitTurns map[string]chan struct{}
 }
 
 type repoInfo struct {
@@ -67,6 +72,7 @@ func New(cfg *config.Config) *Deployer {
 		locker:   NewLocker(),
 		status:   make(map[string]*Result),
 		repoInfo: make(map[string]*repoInfo),
+		gitTurns: make(map[string]chan struct{}),
 	}
 	d.stopCtx, d.stop = context.WithCancel(context.Background())
 	d.runCtx, d.cancelRun = context.WithCancel(context.Background())
@@ -166,7 +172,9 @@ func (d *Deployer) runGuarded(projectName string, project *config.ProjectConfig,
 	d.setStatus(projectName, result)
 	if result.Err != nil {
 		slog.Error("deploy failed", "project", projectName, "sha", cmp.Or(result.SHA, sha), "step", result.Step, "duration", duration, "error", result.Err)
-		d.runFailureHook(projectName, project, result)
+		failed := result
+		failed.SHA = cmp.Or(result.SHA, sha) // the requested commit, if the folder was not updated
+		d.runFailureHook(projectName, project, failed)
 	} else {
 		slog.Info("deploy completed", "project", projectName, "sha", result.SHA, "duration", duration)
 	}
@@ -237,6 +245,11 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 
 	// Step 1: git fetch
 	d.locker.SetPhase(projectName, "git_fetch")
+	unlock, err := d.lockClone(ctx, project.Path)
+	if err != nil {
+		return Result{Step: "git_fetch", Err: fmt.Errorf("waiting for another project in the same clone: %w", err)}
+	}
+	defer unlock()
 	slog.Info("git fetch", "project", projectName)
 	output, err := GitFetch(ctx, project.Path, project.Branch)
 	if err != nil {
@@ -268,6 +281,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 	if err != nil {
 		return Result{Step: "git_sha", Err: err}
 	}
+	unlock()
 	d.locker.SetCommit(projectName, sha)
 
 	// Steps 4+5: custom deploy command OR built-in docker compose build+up.
@@ -454,6 +468,36 @@ func sanitizeEnvValue(s string) string {
 		}
 	}
 	return s
+}
+
+// lockClone waits until no other project uses git in the clone that path is in. Two
+// projects can share one, and a push starts both at the same moment: git then fails
+// on its own lock files.
+func (d *Deployer) lockClone(ctx context.Context, path string) (unlock func(), err error) {
+	// The folder with the refs: the same one for subfolders and worktrees.
+	clone := path
+	if dir, _, err := runCommand(ctx, path, "git", "rev-parse", "--git-common-dir"); err == nil {
+		clone = strings.TrimSpace(dir)
+		if !filepath.IsAbs(clone) {
+			clone = filepath.Join(path, clone)
+		}
+	}
+	if real, err := filepath.EvalSymlinks(clone); err == nil {
+		clone = real
+	}
+	d.gitMu.Lock()
+	turn, ok := d.gitTurns[clone]
+	if !ok {
+		turn = make(chan struct{}, 1)
+		d.gitTurns[clone] = turn
+	}
+	d.gitMu.Unlock()
+	select {
+	case turn <- struct{}{}:
+		return sync.OnceFunc(func() { <-turn }), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (d *Deployer) getRepoInfo(ctx context.Context, projectPath string) (*repoInfo, error) {

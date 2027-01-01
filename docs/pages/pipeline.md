@@ -21,6 +21,8 @@
 
 Only one deploy per project runs at a time. Webhooks that arrive meanwhile get 202 with `"status":"coalesced"`. When the deploy ends, they cause at most one more: of the last pushed commit, if it is not the one just deployed. A release event that arrives meanwhile causes one more deploy only where `trigger` has no `push`. Different projects deploy side by side.
 
+Projects can share one git clone: they take turns for steps 8 and 9. They do not wait for each other's build, so the other project can change the files during it, also to another `branch` or to a commit whose checks nobody waited for. Give each project its own clone if their `branch` or CI settings differ.
+
 ## Duplicate Detection
 
 A webhook for the commit that was deployed last, successfully, gets 200 with `"status":"skipped"`. A commit whose deploy failed can be sent again, but only after that deploy has ended: sent while the same commit is being deployed, it is answered with 202 `coalesced` and starts no second try, even if the checks, the build or the deploy command then fail.
