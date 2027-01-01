@@ -1,6 +1,9 @@
 package deploy
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
 
 // ProjectLocker enforces single-flight deploys per project and coalesces
 // webhooks that arrive while a deploy is running down to a single "deploy the
@@ -20,10 +23,11 @@ type ProjectLocker struct {
 }
 
 type projectLock struct {
-	running    bool   // a deploy currently owns the single-flight slot
-	pendingSHA string // newest SHA requested while running ("" = none)
-	pendingTip bool   // one more deploy of the branch tip was requested while running
-	lastSHA    string // last SHA deployed successfully (duplicate suppression)
+	running    bool    // a deploy currently owns the single-flight slot
+	current    Running // what the running deploy does, for the status only
+	pendingSHA string  // newest SHA requested while running ("" = none)
+	pendingTip bool    // one more deploy of the branch tip was requested while running
+	lastSHA    string  // last SHA deployed successfully (duplicate suppression)
 }
 
 // NewLocker creates a new ProjectLocker.
@@ -64,6 +68,7 @@ func (l *ProjectLocker) TryAcquire(project, sha string) (acquired, duplicate boo
 		return false, false
 	}
 	pl.running = true
+	pl.current = started(sha)
 	return true, false
 }
 
@@ -118,10 +123,50 @@ func (l *ProjectLocker) FinishOrRerun(project, deployedSHA string, success bool)
 		pending = ""
 	}
 	if pending != "" || tip {
+		pl.current = started(pending)
 		return pending, true // keep running == true; caller loops on `pending`
 	}
 	pl.running = false
 	return "", false
+}
+
+func started(sha string) Running {
+	return Running{SHA: sha, Step: "starting", Since: time.Now()}
+}
+
+// SetStep records what the running deploy does now.
+func (l *ProjectLocker) SetStep(project, step string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.get(project).current.Step = step
+}
+
+// SetSHA records the commit that the running deploy has found in the project folder.
+func (l *ProjectLocker) SetSHA(project, sha string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.get(project).current.SHA = sha
+}
+
+// Activity returns the running and the waiting deploy of a project, nil if there
+// is none. The running commit sent again does not wait: it brings no new deploy
+// unless the running one fails before it has updated the folder.
+func (l *ProjectLocker) Activity(project string) (*Running, *Waiting) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	pl, ok := l.locks[project]
+	if !ok || !pl.running {
+		return nil, nil
+	}
+	running := pl.current
+	pending := pl.pendingSHA
+	if pending == running.SHA {
+		pending = ""
+	}
+	if pending == "" && !pl.pendingTip {
+		return &running, nil
+	}
+	return &running, &Waiting{SHA: pending}
 }
 
 // LastSHA returns the last successfully deployed SHA for a project.

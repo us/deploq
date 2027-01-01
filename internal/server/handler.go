@@ -172,15 +172,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result := s.deployer.Status(projectName)
-	if result == nil {
-		respondJSON(w, http.StatusOK, map[string]string{
-			"status": "no deploys yet",
-		})
-		return
-	}
-
-	respondJSON(w, http.StatusOK, result)
+	respondJSON(w, http.StatusOK, s.deployer.Report(projectName))
 }
 
 func respondJSON(w http.ResponseWriter, status int, data any) {

@@ -43,7 +43,7 @@
 - **事件过滤** — 按 `push`、`release` 或两者触发
 - **CI 状态检查** — 部署前等待 GitHub CI 通过
 - **失败钩子** — 部署失败时运行 Shell 命令（Slack、邮件等）
-- **部署状态 API** — `/status/{project}` 返回最近部署结果
+- **部署状态 API** — `/status/{project}` 返回最近部署结果以及正在运行和等待中的部署
 - **并发安全** — 每项目锁定、重复 SHA 检测
 - **优雅关闭**：最多等待正在进行的部署 5 分钟，[systemd 下除外](docs/pages/production.md)
 
@@ -97,7 +97,7 @@ projects:
 | 端点 | 方法 | 说明 |
 |------|------|------|
 | `/webhook/{project}` | POST | 接收 Webhook，触发部署 |
-| `/status/{project}` | GET | 最近部署结果（SHA、步骤、时间戳、错误） |
+| `/status/{project}` | GET | 最近部署结果（SHA、步骤、时间戳、错误），以及正在运行和等待中的部署 |
 | `/health` | GET | 健康检查（`{"status":"ok"}`） |
 
 ## 部署流水线

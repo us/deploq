@@ -46,7 +46,7 @@ Most deploy tools are either too complex (Kubernetes, Ansible) or too fragile (b
 - **Event filtering** — trigger on `push`, `release`, or both
 - **CI status checks** — wait for GitHub CI to pass before deploying
 - **Failure hooks** — run shell commands on deploy failure (Slack, email, etc.)
-- **Deploy status API** — `/status/{project}` returns last deploy result
+- **Deploy status API** — `/status/{project}` returns the last deploy result and the running and waiting deploy
 - **Concurrent safety** — per-project locking, duplicate SHA detection
 - **Graceful shutdown**: waits up to 5 minutes for a running deploy, [not under systemd](docs/pages/production.md)
 
@@ -100,7 +100,7 @@ Set `DEPLOQ_GITHUB_TOKEN` when using `require_status_checks`.
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/webhook/{project}` | POST | Receive webhook, trigger deploy |
-| `/status/{project}` | GET | Last deploy result (SHA, step, timestamp, error) |
+| `/status/{project}` | GET | Last deploy result (SHA, step, timestamp, error), running and waiting deploy |
 | `/health` | GET | Health check (`{"status":"ok"}`) |
 
 ## Deploy Pipeline
