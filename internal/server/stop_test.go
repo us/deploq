@@ -18,7 +18,8 @@ import (
 
 // stopServer runs a real server whose deploy lasts until gate exists, and returns
 // its URL, the file each deploy writes a line to, and what ListenAndServe returns.
-func stopServer(t *testing.T) (url, runs, gate string, done chan error) {
+// The deploy command begins with first.
+func stopServer(t *testing.T, first string) (url, runs, gate string, done chan error) {
 	t.Helper()
 	dir := t.TempDir()
 	runs, gate = filepath.Join(dir, "runs"), filepath.Join(dir, "gate")
@@ -41,7 +42,7 @@ git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m one; g
 	cfg.Listen = addr
 	p := cfg.Projects["test-app"]
 	p.Path = filepath.Join(dir, "app")
-	p.DeployCommand = fmt.Sprintf("echo run >> %s; i=0; while [ ! -e %s ] && [ $i -lt 1000 ]; do i=$((i+1)); sleep 0.02; done", runs, gate)
+	p.DeployCommand = first + fmt.Sprintf("echo run >> %s; i=0; while [ ! -e %s ] && [ $i -lt 1000 ]; do i=$((i+1)); sleep 0.02; done", runs, gate)
 	t.Cleanup(func() { os.WriteFile(gate, nil, 0o600) })
 
 	done = make(chan error, 1)
@@ -108,7 +109,7 @@ func stopped(t *testing.T, done chan error) {
 }
 
 func TestSignal_FinishesTheRunningDeployOnly(t *testing.T) {
-	url, runs, gate, done := stopServer(t)
+	url, runs, gate, done := stopServer(t, "")
 	send(t, url, strings.Repeat("a", 40))
 	eventually(t, "the deploy runs", func() bool { return runCount(runs) == 1 })
 	if code := send(t, url, strings.Repeat("b", 40)); code != http.StatusAccepted {
@@ -134,11 +135,32 @@ func TestSignal_FinishesTheRunningDeployOnly(t *testing.T) {
 }
 
 func TestSignal_SecondOneEndsTheRunningDeploy(t *testing.T) {
-	url, runs, _, done := stopServer(t)
+	url, runs, _, done := stopServer(t, "")
 	send(t, url, strings.Repeat("a", 40))
 	eventually(t, "the deploy runs", func() bool { return runCount(runs) == 1 })
 	signalSelf(t)
 	eventually(t, "a webhook gets 503", func() bool { return send(t, url, strings.Repeat("c", 40)) == http.StatusServiceUnavailable })
 	signalSelf(t)
 	stopped(t, done)
+}
+
+// The signal ends the whole process, so a copy of the test binary runs the server.
+func TestSignal_ThirdOneEndsDeploqItself(t *testing.T) {
+	const inCopy = "DEPLOQ_TEST_THIRD_SIGNAL"
+	if os.Getenv(inCopy) != "" {
+		url, runs, _, _ := stopServer(t, "trap '' TERM; ")
+		send(t, url, strings.Repeat("a", 40))
+		eventually(t, "the deploy runs", func() bool { return runCount(runs) == 1 })
+		for range 100 {
+			signalSelf(t)
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("deploq still runs")
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$")
+	cmd.Env = append(os.Environ(), inCopy+"=1", "TMPDIR="+t.TempDir())
+	out, err := cmd.CombinedOutput()
+	if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGTERM {
+		t.Errorf("deploq ended with %v, want it ended by the signal\n%s", err, out)
+	}
 }
