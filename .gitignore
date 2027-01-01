@@ -1,6 +1,7 @@
 # Binary
 /deploq
 deploq-*
+/dist/
 
 # OS
 .DS_Store
