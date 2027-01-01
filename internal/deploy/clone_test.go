@@ -23,6 +23,10 @@ func TestDeploy_ProjectsInOneCloneTakeTurnsWithGit(t *testing.T) {
 	}
 	worktree := filepath.Join(t.TempDir(), "worktree")
 	git(t, r.path, "worktree", "add", "-q", "-b", "other", worktree)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(filepath.Join(r.path, "web"), link); err != nil {
+		t.Fatal(err)
+	}
 	// A git that fails, as the real one often does, when another one runs in the clone.
 	realGit, err := exec.LookPath("git")
 	if err != nil {
@@ -42,7 +46,7 @@ rmdir %s
 
 	d := New(&config.Config{})
 	var wg sync.WaitGroup
-	for name, path := range map[string]string{"api": r.path, "web": filepath.Join(r.path, "web"), "worker": r.path, "tree": worktree} {
+	for name, path := range map[string]string{"api": r.path, "web": filepath.Join(r.path, "web"), "worker": r.path, "tree": worktree, "link": link} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

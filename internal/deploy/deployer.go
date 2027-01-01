@@ -476,10 +476,15 @@ func sanitizeEnvValue(s string) string {
 func (d *Deployer) lockClone(ctx context.Context, path string) (unlock func(), err error) {
 	// The folder with the refs: the same one for subfolders and worktrees.
 	clone := path
+	// First, because git answers ../.git from where a symlink leads to.
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		clone = real
+	}
 	if dir, _, err := runCommand(ctx, path, "git", "rev-parse", "--git-common-dir"); err == nil {
-		clone = strings.TrimSpace(dir)
-		if !filepath.IsAbs(clone) {
-			clone = filepath.Join(path, clone)
+		if dir = strings.TrimSpace(dir); filepath.IsAbs(dir) {
+			clone = dir
+		} else {
+			clone = filepath.Join(clone, dir)
 		}
 	}
 	if real, err := filepath.EvalSymlinks(clone); err == nil {
