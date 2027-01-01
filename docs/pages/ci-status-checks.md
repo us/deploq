@@ -14,24 +14,30 @@ export DEPLOQ_GITHUB_TOKEN="ghp_your_token_here"
 projects:
   my-app:
     require_status_checks: true
-    status_check_max_wait: 10m  # default: 5m
+    required_check_names: [build, test]  # required
+    status_check_max_wait: 10m           # default: 5m
+    checks_discovery_timeout: 3m         # default: 2m
 ```
 
 ## How It Works
 
-When a webhook arrives, deploq polls the GitHub Combined Status API:
+`required_check_names` are the names of the check runs as GitHub shows them on the commit. For GitHub Actions that is the job name. Only these checks count; any other check is ignored.
+
+When a webhook arrives, deploq polls the GitHub check runs API:
 
 ```
-GET /repos/{owner}/{repo}/commits/{sha}/status
+GET /repos/{owner}/{repo}/commits/{sha}/check-runs
 ```
 
-- **success** — proceed with deploy
-- **pending** — retry with backoff (0s, 10s, 20s, 30s, 30s...)
-- **failure/error** — abort deploy
-- **timeout** — abort deploy
+- **every named check succeeded**: deploy exactly this commit, even if the branch has moved on
+- **still running**: ask again after 10s, 20s, then every 30s
+- **one ended in any other way** (failed, cancelled, skipped): no deploy
+- **one never appeared within `checks_discovery_timeout`**: no deploy
+- **not finished within `status_check_max_wait`**: no deploy
 
 ## Requirements
 
-- `DEPLOQ_GITHUB_TOKEN` must be set when `require_status_checks: true`
+- `DEPLOQ_GITHUB_TOKEN` must be set when `require_status_checks: true`; for a private repository it needs read access to checks
+- `checks_discovery_timeout` must be less than `status_check_max_wait`
 - `status_check_max_wait` must be less than `deploy_timeout`
 - Release events have no SHA — CI check is skipped with a warning

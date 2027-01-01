@@ -6,13 +6,15 @@
 deploq init
 ```
 
-This creates a `deploq.yaml` template.
+This creates a `deploq.yaml` template and prints the line for the next step.
 
 ## 2. Set Environment Variables
 
 ```bash
-export DEPLOQ_SECRET_MY_APP="your-secret-here-min-16-chars"
+export DEPLOQ_SECRET_MY_APP="$(openssl rand -hex 20)"
 ```
+
+The name comes from your folder: use the one that `deploq init` printed.
 
 ## 3. Validate Config
 

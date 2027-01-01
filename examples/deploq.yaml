@@ -1,18 +1,18 @@
 # deploq configuration example
-# See: https://github.com/uscompany/deploq
+# See: https://github.com/us/deploq
 
 listen: ":9090"
 
 projects:
-  crw-saas:
-    path: /home/us/crw-saas
+  web:
+    path: /home/deploy/web
     branch: main
-    secret: "${DEPLOQ_SECRET_CRW_SAAS}"
+    secret: "${DEPLOQ_SECRET_WEB}"
     compose_file: docker-compose.prod.yml
     # deploy_timeout: 15m  # optional, default: 15m
 
-  crw-opencore:
-    path: /home/us/crw-opencore
+  api:
+    path: /home/deploy/api
     branch: main
-    secret: "${DEPLOQ_SECRET_CRW_OPENCORE}"
+    secret: "${DEPLOQ_SECRET_API}"
     # compose_file defaults to docker-compose.yml

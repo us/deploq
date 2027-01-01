@@ -8,19 +8,19 @@
 3. Check event type filter (push/release/ping)
 4. Check branch filter (skipped for release events)
 5. Check duplicate SHA
-6. Acquire project lock (non-blocking, returns 409 if busy)
+6. A deploy is running: answer 202 "coalesced", then deploy the newest commit if it is another one
 7. Wait for CI status checks (if enabled)
 8. git fetch origin <branch>
-9. git reset --hard origin/<branch>
+9. git reset --hard origin/<branch> (with CI status checks: the checked commit)
 10. docker compose build
-11. docker compose up -d
+11. docker compose up -d (or your deploy_command in place of 10 and 11)
 12. On failure: run on_failure hook (if configured)
 ```
 
 ## Locking
 
-Each project has an independent lock. Only one deploy per project can run at a time. Concurrent webhook requests for the same project get a 409 response.
+Only one deploy per project runs at a time. Webhooks that arrive meanwhile get 202 with `"status":"coalesced"`. When the deploy ends, they cause at most one more: of the last pushed commit, if it is not the one just deployed. A release event that arrives meanwhile causes one more deploy only where `trigger` has no `push`. Different projects deploy side by side.
 
 ## Duplicate Detection
 
-If the same SHA is already being deployed (or was just deployed successfully), the webhook returns 200 with `"status":"skipped"`.
+A webhook for the commit that was deployed last, successfully, gets 200 with `"status":"skipped"`. A commit whose deploy failed can be sent again.

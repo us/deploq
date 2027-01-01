@@ -20,7 +20,7 @@ jobs:
     steps:
       - name: Trigger deploy
         run: |
-          curl -fsSL -X POST https://deploy.example.com/webhook/crw-saas \
+          curl -fsSL -X POST https://deploy.example.com/webhook/my-app \
             -H "X-Deploq-Token: ${{ secrets.DEPLOQ_TOKEN }}" \
             -H "Content-Type: application/json" \
             -d '{"ref":"${{ github.ref }}","sha":"${{ github.sha }}"}'
