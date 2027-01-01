@@ -1,7 +1,6 @@
 package deploy
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,25 +13,31 @@ import (
 
 const maxOutputSize = 1 << 20 // 1 MB
 
-// limitedWriter wraps a bytes.Buffer and stops writing after a limit.
+// limitedWriter keeps the last limit bytes written to it: the end of a build log
+// is where the error is.
+//
+// Write must report every byte as written. A short count makes os/exec stop
+// reading the pipe, and the command then dies of SIGPIPE in the middle of its work.
 type limitedWriter struct {
-	buf   bytes.Buffer
+	buf   []byte
 	limit int
 }
 
 func (lw *limitedWriter) Write(p []byte) (int, error) {
-	remaining := lw.limit - lw.buf.Len()
-	if remaining <= 0 {
-		return len(p), nil // discard silently
+	n := len(p)
+	if len(p) > lw.limit {
+		p = p[len(p)-lw.limit:]
 	}
-	if len(p) > remaining {
-		p = p[:remaining]
+	lw.buf = append(lw.buf, p...)
+	// Cut only at twice the limit, so that not every write moves the whole buffer.
+	if len(lw.buf) > 2*lw.limit {
+		lw.buf = append(lw.buf[:0], lw.buf[len(lw.buf)-lw.limit:]...)
 	}
-	return lw.buf.Write(p)
+	return n, nil
 }
 
 func (lw *limitedWriter) String() string {
-	return lw.buf.String()
+	return string(lw.buf[max(0, len(lw.buf)-lw.limit):])
 }
 
 func newLimitedWriter() *limitedWriter {
