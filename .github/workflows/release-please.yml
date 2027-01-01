@@ -12,6 +12,9 @@ permissions:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - uses: googleapis/release-please-action@v4
         id: release
@@ -19,11 +22,14 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-      - uses: actions/checkout@v4
-        if: ${{ steps.release.outputs.release_created }}
+  readme:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
 
       - name: Update README What's New section from CHANGELOG
-        if: ${{ steps.release.outputs.release_created }}
         run: |
           if [ ! -f README.md ] || ! grep -q "## What's New" README.md; then
             echo "No README.md or no What's New section found, skipping update."
@@ -75,3 +81,13 @@ jobs:
           git add README.md
           git commit -m "docs: update README What's New section"
           git push
+
+  # If this fails or is skipped, run the workflow "Release files" with the tag.
+  files:
+    needs: release-please
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
