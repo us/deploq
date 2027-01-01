@@ -240,7 +240,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 	slog.Info("git fetch", "project", projectName)
 	output, err := GitFetch(ctx, project.Path, project.Branch)
 	if err != nil {
-		slog.Error("git fetch output", "project", projectName, "output", output)
+		slog.Error("git fetch output", "project", projectName, "output", hideUserinfo(output))
 		return Result{Step: "git_fetch", Err: err, output: output}
 	}
 
@@ -259,7 +259,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 		output, err = GitReset(ctx, project.Path, project.Branch)
 	}
 	if err != nil {
-		slog.Error("git reset output", "project", projectName, "output", output)
+		slog.Error("git reset output", "project", projectName, "output", hideUserinfo(output))
 		return Result{Step: "git_reset", Err: err, output: output}
 	}
 
@@ -283,7 +283,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 		slog.Error("docker compose build failed — working directory updated but containers unchanged",
 			"project", projectName,
 			"sha", sha,
-			"output", output,
+			"output", hideUserinfo(output),
 		)
 		return Result{SHA: sha, Step: "compose_build", Err: err, output: output}
 	}
@@ -296,7 +296,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 		slog.Error("docker compose up failed",
 			"project", projectName,
 			"sha", sha,
-			"output", output,
+			"output", hideUserinfo(output),
 		)
 		return Result{SHA: sha, Step: "compose_up", Err: err, output: output}
 	}
