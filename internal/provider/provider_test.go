@@ -322,14 +322,14 @@ func TestGitHub_Verify_InvalidHex(t *testing.T) {
 }
 
 func TestValidateTagName(t *testing.T) {
-	valid := []string{"v1.0.0", "v1.0.0-rc.1", "release/2.0", "my_tag"}
+	valid := []string{"v1.0.0", "v1.0.0-rc.1", "release/2.0", "my_tag", "v1.2.3+45", "@scope/package@1.0.0"}
 	for _, tag := range valid {
 		if err := ValidateTagName(tag); err != nil {
 			t.Errorf("ValidateTagName(%q) unexpected error: %v", tag, err)
 		}
 	}
 
-	invalid := []string{"", "../etc/passwd", "tag\nname", "a\x00b"}
+	invalid := []string{"", "../etc/passwd", "tag\nname", "a\x00b", "-f", "v1;id"}
 	for _, tag := range invalid {
 		if err := ValidateTagName(tag); err == nil {
 			t.Errorf("ValidateTagName(%q) expected error", tag)
@@ -338,7 +338,7 @@ func TestValidateTagName(t *testing.T) {
 }
 
 func TestValidateRefName(t *testing.T) {
-	valid := []string{"main", "feature/my-branch", "release/1.0"}
+	valid := []string{"main", "feature/my-branch", "release/1.0", "deps/@types/node"}
 	for _, ref := range valid {
 		if err := ValidateRefName(ref); err != nil {
 			t.Errorf("ValidateRefName(%q) unexpected error: %v", ref, err)

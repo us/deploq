@@ -8,12 +8,19 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/us/deploq/internal/config"
 	"github.com/us/deploq/internal/provider"
 )
 
-const maxBodySize = 1 << 20 // 1 MB
+// maxBodySize is the most that GitHub sends. A push of many files needs more than 1 MB.
+const maxBodySize = 25 << 20
+
+// bigBody is the size from which a request needs one of the few slots of
+// Server.bigBodies. The body is read before the signature can be checked, so
+// without the slots anybody could fill the memory of a small server.
+const bigBody = 1 << 20
 
 func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	projectName := r.PathValue("project")
@@ -33,7 +40,17 @@ func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Read body with size limit
+	// Read body with size limit. A length of -1 is unknown, so it may be big.
+	if r.ContentLength > bigBody || r.ContentLength < 0 {
+		select {
+		case s.bigBodies <- struct{}{}:
+			defer func() { <-s.bigBodies }()
+		case <-time.After(5 * time.Second):
+			slog.Warn("too many big requests at once", "project", projectName)
+			http.Error(w, "too many big requests at once, send it again", http.StatusServiceUnavailable)
+			return
+		}
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {

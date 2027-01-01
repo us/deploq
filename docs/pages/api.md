@@ -22,6 +22,8 @@ Trigger a deploy for the named project.
 | 401 | `unauthorized` | Signature/token invalid |
 | 404 | `project not found` | Unknown project |
 | 400 | `invalid project name` | Bad project name |
+| 503 | `too many big requests at once, ...` | Other requests over 1 MB are being read; send the webhook again |
+| 413 | `request body too large` | More than 25 MB, which GitHub never sends |
 | 400 | `invalid payload` | Not JSON, or an event or action that deploq does not handle |
 
 ## GET /status/{project}

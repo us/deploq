@@ -7,9 +7,10 @@ import (
 )
 
 var (
-	validSHA     = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
-	validTagName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}$`)
-	validRefName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,127}$`)
+	validSHA = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+	// With + and @ for names like v1.2.3+45 and @scope/package@1.0.0.
+	validTagName = regexp.MustCompile(`^[a-zA-Z0-9@][a-zA-Z0-9._/+@-]{0,127}$`)
+	validRefName = validTagName
 )
 
 // Event represents a parsed webhook event.

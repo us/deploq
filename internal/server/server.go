@@ -18,13 +18,15 @@ type Server struct {
 	cfg        *config.Config
 	deployer   *deploy.Deployer
 	httpServer *http.Server
+	bigBodies  chan struct{} // one slot for each big request that is read, see bigBody
 }
 
 // New creates a new Server.
 func New(cfg *config.Config, deployer *deploy.Deployer) *Server {
 	s := &Server{
-		cfg:      cfg,
-		deployer: deployer,
+		cfg:       cfg,
+		deployer:  deployer,
+		bigBodies: make(chan struct{}, 2),
 	}
 
 	mux := http.NewServeMux()
