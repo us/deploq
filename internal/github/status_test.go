@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,7 +16,9 @@ import (
 func testChecker(token string, url string) *StatusChecker {
 	sc := NewStatusChecker(token)
 	sc.baseURL = url
-	sc.backoff = make([]time.Duration, 100) // no delay in tests, enough slots to avoid 30s fallback
+	// A short real wait: with none, a test that polls until a timeout used up every slot and
+	// fell back to the real 30s.
+	sc.backoff = slices.Repeat([]time.Duration{time.Millisecond}, 1000)
 	return sc
 }
 
@@ -152,10 +156,9 @@ func TestWait_DiscoveryTimeout_MissingCheck(t *testing.T) {
 		))
 	}))
 	defer srv.Close()
-	// small maxWait so discovery (=maxWait/2) elapses fast
-	err := sc_wait(testChecker("t", srv.URL), 60*time.Millisecond, 100*time.Millisecond)
-	if err == nil {
-		t.Fatal("expected discovery timeout for a permanently-missing required check")
+	err := sc_wait(testChecker("t", srv.URL), 60*time.Millisecond, 30*time.Second)
+	if err == nil || !strings.Contains(err.Error(), "discovery timeout: required check(s) build never") {
+		t.Fatalf("expected a discovery timeout that names the missing check, got %v", err)
 	}
 }
 
@@ -165,8 +168,9 @@ func TestWait_EmptyChecksDiscoveryTimeout(t *testing.T) {
 		fmt.Fprint(w, crJSON())
 	}))
 	defer srv.Close()
-	if err := sc_wait(testChecker("t", srv.URL), 60*time.Millisecond, 100*time.Millisecond); err == nil {
-		t.Fatal("expected discovery timeout on empty check-runs")
+	err := sc_wait(testChecker("t", srv.URL), 60*time.Millisecond, 30*time.Second)
+	if err == nil || !strings.Contains(err.Error(), "discovery timeout") {
+		t.Fatalf("expected a discovery timeout on empty check-runs, got %v", err)
 	}
 }
 
