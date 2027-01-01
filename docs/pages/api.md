@@ -18,6 +18,7 @@ Trigger a deploy for the named project.
 | 202 | `{"status":"coalesced","reason":"..."}` | A deploy is running; when it ends, the newest commit is deployed if it is another one |
 | 200 | `{"status":"skipped","reason":"..."}` | Skipped (branch mismatch, event type, commit already deployed) |
 | 200 | `{"status":"pong"}` | Ping event |
+| 503 | `deploq is stopping, ...` | deploq was told to stop; send the webhook again after the restart |
 | 401 | `unauthorized` | Signature/token invalid |
 | 404 | `project not found` | Unknown project |
 | 400 | `invalid project name` | Bad project name |

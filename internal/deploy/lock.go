@@ -18,8 +18,10 @@ import (
 // final deploy of the newest commit (only the last one matters), while pure duplicate deliveries of the same commit do NOT
 // trigger a redundant rebuild.
 type ProjectLocker struct {
-	mu    sync.Mutex
-	locks map[string]*projectLock
+	mu      sync.Mutex
+	locks   map[string]*projectLock
+	stopped bool           // no slot is given any more
+	active  sync.WaitGroup // one for each running project
 }
 
 type projectLock struct {
@@ -51,7 +53,8 @@ func (l *ProjectLocker) get(project string) *projectLock {
 //   - duplicate: this SHA was already deployed successfully; nothing to do.
 //
 // If neither is true, a deploy is already running — the caller should call
-// MarkPending to coalesce this request onto the in-flight deploy.
+// MarkPending to coalesce this request onto the in-flight deploy — or the locker
+// was stopped.
 func (l *ProjectLocker) TryAcquire(project, sha string) (acquired, duplicate bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -64,10 +67,11 @@ func (l *ProjectLocker) TryAcquire(project, sha string) (acquired, duplicate boo
 	if sha != "" && pl.lastSHA == sha {
 		return false, true
 	}
-	if pl.running {
+	if pl.running || l.stopped {
 		return false, false
 	}
 	pl.running = true
+	l.active.Add(1)
 	pl.current = started(sha)
 	return true, false
 }
@@ -75,12 +79,13 @@ func (l *ProjectLocker) TryAcquire(project, sha string) (acquired, duplicate boo
 // MarkPending records the SHA of a newer deploy request that arrived while one
 // is running (newest wins). An empty SHA (a release event) never replaces a
 // queued one. Returns false if no deploy is actually running (a slot freed in the
-// race window between a failed TryAcquire and this call) so the caller can retry.
+// race window between a failed TryAcquire and this call) so the caller can retry,
+// and after Stop.
 func (l *ProjectLocker) MarkPending(project, sha string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	pl := l.get(project)
-	if !pl.running {
+	if !pl.running || l.stopped {
 		return false
 	}
 	if sha != "" {
@@ -95,7 +100,7 @@ func (l *ProjectLocker) MarkPendingTip(project string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	pl := l.get(project)
-	if !pl.running {
+	if !pl.running || l.stopped {
 		return false
 	}
 	pl.pendingTip = true
@@ -127,6 +132,7 @@ func (l *ProjectLocker) FinishOrRerun(project, deployedSHA string, success bool)
 		return pending, true // keep running == true; caller loops on `pending`
 	}
 	pl.running = false
+	l.active.Done()
 	return "", false
 }
 
@@ -149,8 +155,7 @@ func (l *ProjectLocker) SetCommit(project, sha string) {
 }
 
 // Activity returns the running and the waiting deploy of a project, nil if there
-// is none. The running commit sent again does not wait: it brings no new deploy
-// unless the running one fails before it has updated the folder.
+// is none.
 func (l *ProjectLocker) Activity(project string) (*Running, *Waiting) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -159,14 +164,44 @@ func (l *ProjectLocker) Activity(project string) (*Running, *Waiting) {
 		return nil, nil
 	}
 	running := pl.current
+	return &running, pl.waiting()
+}
+
+// waiting returns the deploy that starts after the running one, nil if there is
+// none. The running commit sent again does not wait: it brings no new deploy
+// unless the running one fails before it has updated the folder. Caller holds l.mu.
+func (pl *projectLock) waiting() *Waiting {
 	pending := pl.pendingSHA
-	if pending == running.Commit {
+	if pending == pl.current.Commit {
 		pending = ""
 	}
 	if pending == "" && !pl.pendingTip {
-		return &running, nil
+		return nil
 	}
-	return &running, &Waiting{Commit: pending}
+	return &Waiting{Commit: pending}
+}
+
+// Stop lets the running deploys finish but gives no slot for another one. It
+// returns the waiting deploys, by project, which now never start.
+func (l *ProjectLocker) Stop() map[string]Waiting {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.stopped = true
+	dropped := make(map[string]Waiting)
+	for project, pl := range l.locks {
+		if w := pl.waiting(); w != nil {
+			dropped[project] = *w
+		}
+		pl.pendingSHA, pl.pendingTip = "", false
+	}
+	return dropped
+}
+
+// Stopped reports whether Stop was called.
+func (l *ProjectLocker) Stopped() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.stopped
 }
 
 // LastSHA returns the last successfully deployed SHA for a project.
