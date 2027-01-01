@@ -13,14 +13,14 @@ import (
 	"github.com/us/deploq/internal/config"
 )
 
-// timedOut runs command as a deploy with a limit of one second. Inside it, $DIR is
+// timedOut runs command as a deploy with a limit of two seconds. Inside it, $DIR is
 // a folder for its files. It returns that folder and the error the hook has seen.
 func timedOut(t *testing.T, command string) (dir, hookError string) {
 	t.Helper()
 	r := newTestRepo(t)
 	dir = t.TempDir()
 	p := &config.ProjectConfig{
-		Path: r.path, Branch: "main", DeployTimeout: time.Second,
+		Path: r.path, Branch: "main", DeployTimeout: 2 * time.Second,
 		DeployCommand: "DIR=" + dir + "\n" + command,
 		OnFailure:     fmt.Sprintf(`printf %%s "$DEPLOQ_ERROR" > %s/alert`, dir),
 	}
@@ -78,7 +78,7 @@ echo not reached`)
 			if got := read(t, filepath.Join(dir, "cleanup")); got != "old version is back" {
 				t.Errorf("cleanup = %q", got)
 			}
-			if !strings.HasPrefix(alert, "deploy_timeout reached (1s): ") {
+			if !strings.HasPrefix(alert, "deploy_timeout reached (2s): ") {
 				t.Errorf("the hook was told %q", alert)
 			}
 			gone(t, filepath.Join(dir, "pid"))
@@ -96,7 +96,7 @@ i=0; while [ $i -lt 600 ]; do i=$((i+1)); sleep 0.05; done`)
 	if took := time.Since(start); took > 8*time.Second {
 		t.Errorf("it took %s", took)
 	}
-	if want := "deploy_timeout reached (1s): signal: killed"; alert != want {
+	if want := "deploy_timeout reached (2s): signal: killed"; alert != want {
 		t.Errorf("the hook was told %q, want %q", alert, want)
 	}
 	gone(t, filepath.Join(dir, "pid"))
@@ -109,7 +109,7 @@ func TestTimeout_EndsAtOnceWithoutACleanup(t *testing.T) {
 	if took := time.Since(start); took > 8*time.Second {
 		t.Errorf("it took %s", took)
 	}
-	if want := "deploy_timeout reached (1s): signal: terminated"; alert != want {
+	if want := "deploy_timeout reached (2s): signal: terminated"; alert != want {
 		t.Errorf("the hook was told %q, want %q", alert, want)
 	}
 }

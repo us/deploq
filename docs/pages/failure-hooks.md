@@ -42,7 +42,7 @@ The hook receives these env vars:
 
 ## Behavior
 
-- Runs via `sh -c` with a 30-second timeout
+- Runs via `sh -c` with a 30-second timeout, and is killed 30 seconds later if it ignores SIGTERM
 - Runs for deploys started by a webhook, not for `deploq deploy`
 - Hook failures are logged but don't affect deploy status
 - Error messages are sanitized: newlines replaced with spaces, null bytes removed, truncated to 512 chars (UTF-8 safe)
