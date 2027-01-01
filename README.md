@@ -17,17 +17,17 @@
 
 ## What's New
 
-### [0.1.1](https://github.com/us/deploq/compare/v0.1.0...v0.1.1) (2027-01-01)
+### [0.1.2](https://github.com/us/deploq/compare/v0.1.1...v0.1.2) (2027-01-01)
 
 
 #### Features
 
-* **deploy:** give the failure hook the last lines of the output ([678244e](https://github.com/us/deploq/commit/678244e1e7976c86ff74f3887fb03a354aee2d79))
+* **server:** show the running and the waiting deploy in the status ([cc9ea15](https://github.com/us/deploq/commit/cc9ea155690b586e62ec259f04dc88969b7aa907))
 
 
 #### Bug Fixes
 
-* **deploy:** hide a secret that is printed without its outer spaces ([1f1fd48](https://github.com/us/deploq/commit/1f1fd48af972ec9a041b8dc19c147b903dd55a1e))
+* **server:** keep sha and step in the status for the finished deploy ([90e55d0](https://github.com/us/deploq/commit/90e55d0a60259758606df07a2d141ec0f8dd0fd8))
 
 [Full changelog](CHANGELOG.md)
 
