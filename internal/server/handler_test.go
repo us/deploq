@@ -405,3 +405,48 @@ func TestHandleWebhook_TokenPushWithAFormHeaderIsAccepted(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestHandleWebhook_ReadsAPushAsBigAsGitHubSends(t *testing.T) {
+	cfg := testConfig()
+	srv := New(cfg, deploy.New(cfg))
+	for size, want := range map[int]int{24 << 20: http.StatusOK, 26 << 20: http.StatusRequestEntityTooLarge} {
+		// Another branch, so that nothing is deployed.
+		body := []byte(`{"ref":"refs/heads/other","after":"abc1234","commits":"` + strings.Repeat("x", size) + `"}`)
+		req := httptest.NewRequest("POST", "/webhook/test-app", bytes.NewReader(body))
+		req.Header.Set("X-GitHub-Event", "push")
+		req.Header.Set("X-Hub-Signature-256", signBody(body, cfg.Projects["test-app"].Secret))
+		w := httptest.NewRecorder()
+		srv.httpServer.Handler.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Errorf("%d MB: status = %d, want %d", size>>20, w.Code, want)
+		}
+	}
+}
+
+func TestHandleWebhook_BigRequestsWaitForASlotSmallOnesDoNot(t *testing.T) {
+	cfg := testConfig()
+	srv := New(cfg, deploy.New(cfg))
+	send := func(pad int) int {
+		body := `{"ref":"refs/heads/other","sha":"abc1234","pad":"` + strings.Repeat("x", pad) + `"}`
+		req := httptest.NewRequest("POST", "/webhook/test-app", strings.NewReader(body))
+		req.Header.Set("X-Deploq-Token", cfg.Projects["test-app"].Secret)
+		w := httptest.NewRecorder()
+		srv.httpServer.Handler.ServeHTTP(w, req)
+		return w.Code
+	}
+	for range cap(srv.bigBodies) {
+		srv.bigBodies <- struct{}{}
+	}
+	if got := send(10); got != http.StatusOK {
+		t.Errorf("small request: status = %d, want 200", got)
+	}
+	if got := send(bigBody); got != http.StatusServiceUnavailable {
+		t.Errorf("big request without a slot: status = %d, want 503", got)
+	}
+	<-srv.bigBodies
+	for range 2 { // the second one needs the slot of the first
+		if got := send(bigBody); got != http.StatusOK {
+			t.Errorf("big request with a slot: status = %d, want 200", got)
+		}
+	}
+}

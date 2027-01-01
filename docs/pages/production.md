@@ -76,6 +76,7 @@ example.com {
 server {
     listen 443 ssl;
     server_name deploy.example.com;
+    client_max_body_size 25m;  # GitHub sends up to 25 MB, the default is 1 MB
 
     location / {
         proxy_pass http://127.0.0.1:9090;
