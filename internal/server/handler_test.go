@@ -383,3 +383,25 @@ func TestHandleWebhook_JSONWithAFormHeaderIsRead(t *testing.T) {
 		t.Errorf("got %d %q, want 200", w.Code, w.Body.String())
 	}
 }
+
+// A generic sender with curl -d has the form header too and must keep working.
+func TestHandleWebhook_TokenPushWithAFormHeaderIsAccepted(t *testing.T) {
+	cfg := testConfig()
+	cfg.Projects["test-app"].Path = t.TempDir()
+	deployer := deploy.New(cfg)
+	srv := New(cfg, deployer)
+	body := []byte(`{"ref":"main","sha":"0123456789abcdef0123456789abcdef01234567"}`)
+
+	req := httptest.NewRequest("POST", "/webhook/test-app", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Deploq-Token", cfg.Projects["test-app"].Secret)
+	w := httptest.NewRecorder()
+	srv.httpServer.Handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusAccepted {
+		t.Errorf("got %d %q, want 202", w.Code, w.Body.String())
+	}
+	if err := deployer.Wait(context.Background()); err != nil {
+		t.Error(err)
+	}
+}
