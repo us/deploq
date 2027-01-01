@@ -145,13 +145,15 @@ func (d *Deployer) runGuarded(projectName string, project *config.ProjectConfig,
 		}
 	}()
 
+	start := time.Now()
 	result = d.run(deployCtx, projectName, project, sha)
+	duration := time.Since(start).Round(time.Millisecond)
 	d.setStatus(projectName, result)
 	if result.Err != nil {
-		slog.Error("deploy failed", "project", projectName, "step", result.Step, "error", result.Err)
+		slog.Error("deploy failed", "project", projectName, "step", result.Step, "duration", duration, "error", result.Err)
 		d.runFailureHook(projectName, project, result)
 	} else {
-		slog.Info("deploy completed", "project", projectName, "sha", result.SHA)
+		slog.Info("deploy completed", "project", projectName, "sha", result.SHA, "duration", duration)
 	}
 	return result
 }
@@ -184,7 +186,7 @@ func isGated(project *config.ProjectConfig, webhookSHA string, hasChecker bool) 
 
 // run executes the deploy pipeline synchronously without locking.
 func (d *Deployer) run(ctx context.Context, projectName string, project *config.ProjectConfig, webhookSHA string) Result {
-	slog.Info("starting deploy", "project", projectName, "path", project.Path, "branch", project.Branch)
+	slog.Info("starting deploy", "project", projectName, "sha", webhookSHA, "path", project.Path, "branch", project.Branch)
 
 	// Step 0: CI status check (if enabled and SHA available)
 	if project.RequireStatusChecks && d.statusChecker == nil {
