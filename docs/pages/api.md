@@ -15,7 +15,7 @@ Trigger a deploy for the named project.
 | Status | Body | Meaning |
 |--------|------|---------|
 | 202 | `{"status":"accepted","sha":"..."}` | Deploy started |
-| 202 | `{"status":"coalesced","reason":"..."}` | A deploy is running; when it ends, the newest commit is deployed if it is another one |
+| 202 | `{"status":"coalesced","reason":"..."}` | A deploy is running; when it ends, the newest commit is deployed if it is another one. The same commit is not tried again, even if its checks, build or deploy command fail |
 | 200 | `{"status":"skipped","reason":"..."}` | Skipped (branch mismatch, event type, commit already deployed) |
 | 200 | `{"status":"pong"}` | Ping event |
 | 503 | `deploq is stopping, ...` | deploq was told to stop; send the webhook again after the restart |

@@ -165,6 +165,24 @@ func TestDeploy_FailedCommitCanBeSentAgain(t *testing.T) {
 	}
 }
 
+// A command that sends its own commit and always fails must not repeat for ever.
+func TestDeploy_SameCommitDuringAFailingRunIsNotTriedAgain(t *testing.T) {
+	r := newTestRepo(t)
+	p, runs, release := heldDeploys(t, r, "false")
+	d := New(&config.Config{})
+	sha := git(t, r.work, "rev-parse", "HEAD")
+	d.Deploy("p", p, sha)
+	waitForRuns(t, runs, 1)
+	if _, coalesced, _ := d.Deploy("p", p, sha); !coalesced {
+		t.Fatal("the same commit during its run was not coalesced")
+	}
+	release()
+	waitIdle(t, d)
+	if n := len(runs()); n != 1 {
+		t.Errorf("%d runs, want 1", n)
+	}
+}
+
 // A commit whose checks fail must not ship because a release event arrived
 // while it waited for them.
 func TestDeploy_ReleaseDuringAFailedGateShipsNothing(t *testing.T) {

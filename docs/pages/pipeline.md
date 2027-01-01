@@ -23,4 +23,4 @@ Only one deploy per project runs at a time. Webhooks that arrive meanwhile get 2
 
 ## Duplicate Detection
 
-A webhook for the commit that was deployed last, successfully, gets 200 with `"status":"skipped"`. A commit whose deploy failed can be sent again.
+A webhook for the commit that was deployed last, successfully, gets 200 with `"status":"skipped"`. A commit whose deploy failed can be sent again, but only after that deploy has ended: sent while the same commit is being deployed, it is answered with 202 `coalesced` and starts no second try, even if the checks, the build or the deploy command then fail.
