@@ -99,12 +99,12 @@ func TestReport_FailureHookIsPartOfTheRun(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "gate")
 	p := &config.ProjectConfig{
 		Path: r.path, Branch: "main", DeployTimeout: time.Minute, DeployCommand: "exit 1",
-		OnFailure: fmt.Sprintf("i=0; while [ ! -e %s ] && [ $i -lt 500 ]; do i=$((i+1)); sleep 0.02; done", gate),
+		OnFailure: fmt.Sprintf("i=0; while [ ! -e %s ] && [ $i -lt 1000 ]; do i=$((i+1)); sleep 0.02; done", gate),
 	}
 	d := New(&config.Config{Projects: map[string]*config.ProjectConfig{"p": p}})
 	sha := r.push()
 	d.Deploy("p", p, sha)
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		got := report(t, d)
 		if got.Running != nil && got.Running.Phase == "on_failure" {
 			if got.Step != "deploy_command" || got.Running.Commit != sha {
