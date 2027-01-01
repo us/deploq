@@ -56,7 +56,17 @@ An unknown key is ignored with a warning in the log.
 
 ## Deploy Command
 
-`deploy_command` runs with `sh -c` in the project directory after the git update, with `DEPLOQ_PROJECT` and `DEPLOQ_SHA` set. An exit code other than 0 is a failed deploy. deploq logs the command, so write a secret in it as `$$TOKEN`: the shell then reads the variable, and the log shows only its name. At `deploy_timeout` the command and everything it started are killed.
+`deploy_command` runs with `sh -c` in the project directory after the git update, with `DEPLOQ_PROJECT` and `DEPLOQ_SHA` set. An exit code other than 0 is a failed deploy. deploq logs the command, so write a secret in it as `$$TOKEN`: the shell then reads the variable, and the log shows only its name.
+
+At `deploy_timeout` the command and everything it started get SIGTERM. They have 30 seconds to clean up, then whatever still runs is killed. So a script can put things back:
+
+```sh
+#!/bin/sh
+# deploy.sh
+trap 'docker start my-app-old; exit 1' TERM
+```
+
+The shell runs the trap when the command it waits for has ended, which also got the signal. The error then starts with `deploy_timeout reached`.
 
 Wait until the containers are healthy before the deploy counts as done:
 
