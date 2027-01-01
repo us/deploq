@@ -34,6 +34,8 @@ GET /repos/{owner}/{repo}/commits/{sha}/check-runs
 - **one ended in any other way** (failed, cancelled, skipped): no deploy
 - **one never appeared within `checks_discovery_timeout`**: no deploy
 - **not finished within `status_check_max_wait`**: no deploy
+- **GitHub is down, unreachable or limits the requests**: keep asking until `status_check_max_wait`, then no deploy
+- **GitHub refuses the question three times in a row** (wrong token, unknown repository): no deploy
 
 ## Requirements
 

@@ -278,13 +278,87 @@ func TestWait_TransientErrorThenGreen(t *testing.T) {
 	}
 }
 
-func TestWait_TooManyTransientErrors(t *testing.T) {
+// An outage longer than three polls must not fail a good commit.
+func TestWait_OutageThenGreen(t *testing.T) {
+	answers := map[string]func(w http.ResponseWriter){
+		"502": func(w http.ResponseWriter) { w.WriteHeader(http.StatusBadGateway) },
+		"429": func(w http.ResponseWriter) { w.WriteHeader(http.StatusTooManyRequests) },
+		"403 without requests left": func(w http.ResponseWriter) {
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.WriteHeader(http.StatusForbidden)
+		},
+		"403 with Retry-After": func(w http.ResponseWriter) {
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusForbidden)
+		},
+		"403 with only the message": func(w http.ResponseWriter) {
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"message":"You have exceeded a secondary rate limit."}`)
+		},
+		"connection closed": func(http.ResponseWriter) { panic(http.ErrAbortHandler) },
+	}
+	for name, answer := range answers {
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) <= 10 {
+					answer(w)
+					return
+				}
+				fmt.Fprint(w, crJSON(run("build", "completed", "success")))
+			}))
+			defer srv.Close()
+			if err := waitFast(testChecker("t", srv.URL), context.Background(), []string{"build"}, 30*time.Second); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+// A failure hook looks for "wait timed out" to tell that CI was too slow, which an
+// outage is not.
+func TestWait_OutageUntilTheEndNamesIt(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
-		fmt.Fprint(w, `{"message":"bad gateway"}`)
 	}))
 	defer srv.Close()
-	if err := waitFast(testChecker("t", srv.URL), context.Background(), allowlist, 30*time.Second); err == nil {
-		t.Fatal("expected error after too many transient errors")
+	err := waitFast(testChecker("t", srv.URL), context.Background(), allowlist, 100*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "fetching check-runs") || !strings.Contains(err.Error(), "502") || strings.Contains(err.Error(), "wait timed out") {
+		t.Fatalf("error = %v, want one that names the 502", err)
+	}
+}
+
+// CI that was too slow stays "wait timed out", also when GitHub fails at the end.
+func TestWait_SlowCIThenOutageIsATimeout(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) > 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		fmt.Fprint(w, crJSON(run("build", "in_progress", "")))
+	}))
+	defer srv.Close()
+	err := waitFast(testChecker("t", srv.URL), context.Background(), []string{"build"}, 100*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "wait timed out") || !strings.Contains(err.Error(), "502") {
+		t.Fatalf("error = %v, want a timeout that also names the 502", err)
+	}
+}
+
+func TestWait_RefusalGivesUp(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound} {
+		var calls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			w.WriteHeader(status)
+		}))
+		err := waitFast(testChecker("t", srv.URL), context.Background(), allowlist, 30*time.Second)
+		srv.Close()
+		if err == nil || !strings.Contains(err.Error(), fmt.Sprint(status)) {
+			t.Errorf("%d: error = %v, want one that names it", status, err)
+		}
+		if n := calls.Load(); n != maxRefusals {
+			t.Errorf("%d: asked %d times, want %d", status, n, maxRefusals)
+		}
 	}
 }

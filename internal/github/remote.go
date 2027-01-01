@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
@@ -9,13 +10,15 @@ import (
 )
 
 var (
-	sshRemoteRe    = regexp.MustCompile(`^git@([^:]+):([^/]+)/([^/.]+?)(?:\.git)?$`)
-	httpsRemoteRe  = regexp.MustCompile(`^https?://([^/]+)/([^/]+)/([^/.]+?)(?:\.git)?$`)
+	sshRemoteRe    = regexp.MustCompile(`^git@([^:]+):([^/]+)/([^/]+?)(?:\.git)?$`)
+	httpsRemoteRe  = regexp.MustCompile(`^https?://([^/]+)/([^/]+)/([^/]+?)(?:\.git)?$`)
 	validOwnerRepo = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
 )
 
 // ParseRemoteURL extracts owner and repo from a git remote URL.
 // Supports SSH (git@github.com:owner/repo.git) and HTTPS (https://github.com/owner/repo.git) formats.
+// Its errors never repeat the URL or a part of it, because it can hold a token and
+// the error goes into the log, the status and the failure hook.
 func ParseRemoteURL(url string) (owner, repo string, err error) {
 	url = strings.TrimSpace(url)
 
@@ -26,15 +29,15 @@ func ParseRemoteURL(url string) (owner, repo string, err error) {
 		return validateOwnerRepo(m[2], m[3])
 	}
 
-	return "", "", fmt.Errorf("unable to parse git remote URL: %q", url)
+	return "", "", errors.New("unable to parse the URL of the git remote origin: want git@host:owner/repo or https://host/owner/repo")
 }
 
 func validateOwnerRepo(owner, repo string) (string, string, error) {
 	if !validOwnerRepo.MatchString(owner) {
-		return "", "", fmt.Errorf("invalid owner format: %q", owner)
+		return "", "", errors.New("invalid owner format in the URL of the git remote origin")
 	}
 	if !validOwnerRepo.MatchString(repo) {
-		return "", "", fmt.Errorf("invalid repo format: %q", repo)
+		return "", "", errors.New("invalid repo format in the URL of the git remote origin")
 	}
 	return owner, repo, nil
 }

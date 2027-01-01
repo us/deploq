@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,7 +14,9 @@ import (
 	"time"
 )
 
-const maxTransientErrors = 3
+// maxRefusals is how often in a row GitHub may refuse the question before the gate
+// gives up. Not once: it can take a moment until GitHub knows a new commit.
+const maxRefusals = 3
 
 // perPage caps check-runs pagination page size (GitHub max is 100).
 const perPage = 100
@@ -69,6 +72,10 @@ type checkRunsResponse struct {
 //     instead it fails closed once discovery elapses (naming the missing checks).
 //   - maxWait: the overall budget (discoveryTimeout is nested inside it).
 //
+// An outage of GitHub, a network error or a rate limit says nothing about the
+// commit, so it only uses up maxWait. A refusal (a wrong token, an unknown
+// repository) ends the wait after maxRefusals in a row.
+//
 // Success requires, for EACH required name: present, status==completed, and
 // conclusion=="success" — strictly success. skipped/neutral/cancelled/stale/
 // timed_out/action_required/startup_failure and any unknown value fail closed:
@@ -83,11 +90,20 @@ func (sc *StatusChecker) WaitForSuccess(ctx context.Context, owner, repo, sha st
 	start := time.Now()
 	deadline := start.Add(maxWait)
 	discoveryDeadline := start.Add(discoveryTimeout)
-	transientErrors := 0
+	refusals := 0
+	answered := false // GitHub has told the state of the checks at least once
+	var lastErr error // of the last poll, nil if it was answered
 
 	for i := 0; ; i++ {
 		if time.Now().After(deadline) {
-			return fmt.Errorf("CI wait timed out after %s for %s (required: %s)", maxWait, sha, strings.Join(required, ", "))
+			if !answered && lastErr != nil {
+				return fmt.Errorf("fetching check-runs for %s: no answer within status_check_max_wait (%s): %w", sha, maxWait, lastErr)
+			}
+			err := fmt.Errorf("CI wait timed out after %s for %s (required: %s)", maxWait, sha, strings.Join(required, ", "))
+			if lastErr != nil {
+				err = fmt.Errorf("%w; the last poll failed: %w", err, lastErr)
+			}
+			return err
 		}
 
 		var wait time.Duration
@@ -108,16 +124,19 @@ func (sc *StatusChecker) WaitForSuccess(ctx context.Context, owner, repo, sha st
 
 		runs, err := sc.fetchCheckRuns(ctx, owner, repo, sha)
 		if err != nil {
-			transientErrors++
-			if transientErrors >= maxTransientErrors {
-				return fmt.Errorf("fetching check-runs (after %d retries): %w", transientErrors, err)
+			lastErr = err
+			if isRefusal(err) {
+				refusals++
+			} else {
+				refusals = 0
 			}
-			slog.Warn("transient error fetching check-runs, will retry",
-				"sha", sha, "error", err, "attempt", transientErrors,
-			)
+			if refusals >= maxRefusals {
+				return fmt.Errorf("fetching check-runs (after %d retries): %w", refusals, err)
+			}
+			slog.Warn("error fetching check-runs, will retry", "sha", sha, "error", err)
 			continue
 		}
-		transientErrors = 0
+		refusals, lastErr, answered = 0, nil, true
 
 		latest := latestByName(runs)
 
@@ -199,6 +218,33 @@ func checkSummary(latest map[string]checkRun) string {
 	return strings.Join(parts, " ")
 }
 
+// apiError is an answer of GitHub other than 200.
+type apiError struct {
+	status      int
+	rateLimited bool
+	body        string
+}
+
+func (e *apiError) Error() string {
+	return fmt.Sprintf("GitHub API returned %d: %s", e.status, e.body)
+}
+
+// isRefusal reports whether asking again is unlikely to help: a 4xx that is not a
+// rate limit.
+func isRefusal(err error) bool {
+	var e *apiError
+	return errors.As(err, &e) && e.status < 500 && !e.rateLimited
+}
+
+// isRateLimit reports whether GitHub refused only because of too many requests. It
+// says so with 429, or with 403 and a header or only the message.
+func isRateLimit(resp *http.Response, body string) bool {
+	return resp.StatusCode == http.StatusTooManyRequests ||
+		resp.StatusCode == http.StatusForbidden &&
+			(resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "" ||
+				strings.Contains(strings.ToLower(body), "rate limit"))
+}
+
 // fetchCheckRuns lists every check-run for a ref, following pagination so a repo
 // with many jobs is not silently truncated to the first page.
 func (sc *StatusChecker) fetchCheckRuns(ctx context.Context, owner, repo, sha string) ([]checkRun, error) {
@@ -229,7 +275,7 @@ func (sc *StatusChecker) fetchCheckRuns(ctx context.Context, owner, repo, sha st
 			if len(errBody) > 200 {
 				errBody = errBody[:200] + "...(truncated)"
 			}
-			return nil, fmt.Errorf("GitHub API returned %d: %s", resp.StatusCode, errBody)
+			return nil, &apiError{status: resp.StatusCode, rateLimited: isRateLimit(resp, string(body)), body: errBody}
 		}
 
 		var page checkRunsResponse
