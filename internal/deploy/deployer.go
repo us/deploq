@@ -24,6 +24,10 @@ type Result struct {
 	Err       error     `json:"-"`
 	Error     string    `json:"error,omitempty"`
 	Timestamp time.Time `json:"timestamp"`
+
+	// output of the failed command, for the failure hook. It can hold secrets, so
+	// it never goes into the status.
+	output string
 }
 
 // Deployer orchestrates the deploy pipeline for projects.
@@ -216,7 +220,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 	output, err := GitFetch(ctx, project.Path, project.Branch)
 	if err != nil {
 		slog.Error("git fetch output", "project", projectName, "output", output)
-		return Result{Step: "git_fetch", Err: err}
+		return Result{Step: "git_fetch", Err: err, output: output}
 	}
 
 	// Step 2: git reset --hard.
@@ -234,7 +238,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 	}
 	if err != nil {
 		slog.Error("git reset output", "project", projectName, "output", output)
-		return Result{Step: "git_reset", Err: err}
+		return Result{Step: "git_reset", Err: err, output: output}
 	}
 
 	// Step 3: get current SHA
@@ -257,7 +261,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 			"sha", sha,
 			"output", output,
 		)
-		return Result{SHA: sha, Step: "compose_build", Err: err}
+		return Result{SHA: sha, Step: "compose_build", Err: err, output: output}
 	}
 
 	// Step 5: docker compose up
@@ -269,7 +273,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 			"sha", sha,
 			"output", output,
 		)
-		return Result{SHA: sha, Step: "compose_up", Err: err}
+		return Result{SHA: sha, Step: "compose_up", Err: err, output: output}
 	}
 
 	return Result{SHA: sha, Step: "done"}
@@ -292,10 +296,10 @@ func (d *Deployer) runDeployCommand(ctx context.Context, projectName string, pro
 		"DEPLOQ_SHA="+sha,
 	)
 
+	// One writer for both, so that the lines stay in the order they were printed.
 	out := newLimitedWriter()
-	errOut := newLimitedWriter()
 	cmd.Stdout = out
-	cmd.Stderr = errOut
+	cmd.Stderr = out
 	configureProcessGroup(cmd)
 
 	// exec.ErrWaitDelay means the command exited 0 (no timeout/Cancel) but a
@@ -304,13 +308,13 @@ func (d *Deployer) runDeployCommand(ctx context.Context, projectName string, pro
 	// a failure — so don't fail the deploy on it. A real timeout instead fires
 	// Cancel and Wait returns the kill error, which is NOT ErrWaitDelay.
 	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
-		combined := out.String() + errOut.String()
+		output := out.String()
 		slog.Error("deploy command failed",
 			"project", projectName,
 			"sha", sha,
-			"output", combined,
+			"output", output,
 		)
-		return Result{SHA: sha, Step: "deploy_command", Err: err}
+		return Result{SHA: sha, Step: "deploy_command", Err: err, output: output}
 	} else if err != nil {
 		slog.Warn("deploy command exited 0 but backgrounded a process holding stdout; "+
 			"redirect its fds (e.g. `>/dev/null 2>&1 &`) to avoid a WaitDelay stall",
@@ -372,6 +376,7 @@ func (d *Deployer) runFailureHook(projectName string, project *config.ProjectCon
 		"DEPLOQ_SHA="+result.SHA,
 		"DEPLOQ_STEP="+result.Step,
 		"DEPLOQ_ERROR="+sanitizeEnvValue(errMsg),
+		"DEPLOQ_OUTPUT="+hookOutput(result.output, d.secrets()),
 	)
 	configureProcessGroup(cmd)
 

@@ -86,7 +86,7 @@ projects:
         -d "{\"text\":\"部署失败: $DEPLOQ_PROJECT ($DEPLOQ_STEP)\"}"
 ```
 
-加载配置时，`$VAR` 和 `${VAR}` 会替换为环境变量，因此密钥不必写入文件。需要普通的 `$` 时请写 `$$`。`DEPLOQ_PROJECT`、`DEPLOQ_SHA`、`DEPLOQ_STEP` 和 `DEPLOQ_ERROR` 会保留给你的命令，由 deploq 提供。
+加载配置时，`$VAR` 和 `${VAR}` 会替换为环境变量，因此密钥不必写入文件。需要普通的 `$` 时请写 `$$`。`DEPLOQ_PROJECT`、`DEPLOQ_SHA`、`DEPLOQ_STEP`、`DEPLOQ_ERROR` 和 `DEPLOQ_OUTPUT` 会保留给你的命令，由 deploq 提供。
 
 使用 `deploy_command` 可运行自己的脚本，代替 `docker compose build` 和 `up -d`。全部设置见 [Configuration](docs/pages/configuration.md)。
 
