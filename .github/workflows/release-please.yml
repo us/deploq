@@ -41,9 +41,6 @@ jobs:
             exit 0
           fi
 
-          # Extract the latest release section from CHANGELOG.md
-          latest_section=$(awk '/^## \[/{if(found) exit; found=1} found' CHANGELOG.md)
-
           # Replace the What's New section in README.md
           python3 << 'PYEOF'
           import re
@@ -54,18 +51,17 @@ jobs:
           with open("CHANGELOG.md", "r") as f:
               changelog = f.read()
 
-          # Extract latest version section from CHANGELOG
-          match = re.search(r'(## \[.+?\n)(?=## \[|\Z)', changelog, re.DOTALL)
+          # The newest version only, its headings one level down, so that the
+          # section in the README ends where the next "## " starts.
+          match = re.search(r'^## \[.+?(?=^## |\Z)', changelog, re.DOTALL | re.MULTILINE)
           if not match:
               print("No version section found in CHANGELOG.md")
               exit(0)
 
-          latest = match.group(1).strip()
-
-          # Replace What's New section in README
-          pattern = r"(## What's New\n).*?(?=\n## |\Z)"
-          replacement = rf"\1\n{latest}\n"
-          new_readme = re.sub(pattern, replacement, readme, flags=re.DOTALL)
+          latest = re.sub(r'^##', '###', match.group(0).strip(), flags=re.MULTILINE)
+          section = f"## What's New\n\n{latest}\n\n[Full changelog](CHANGELOG.md)\n"
+          new_readme = re.sub(r"^## What's New\n.*?(?=^## |\Z)", lambda _: section + "\n", readme,
+                              count=1, flags=re.DOTALL | re.MULTILINE)
 
           with open("README.md", "w") as f:
               f.write(new_readme)
