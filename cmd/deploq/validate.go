@@ -12,6 +12,7 @@ func runValidate() error {
 	fs := flag.NewFlagSet("validate", flag.ExitOnError)
 	configPath := fs.String("config", "deploq.yaml", "path to config file")
 	fs.Parse(os.Args[2:])
+	warnExtraArgs(fs.Args(), *configPath)
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {
