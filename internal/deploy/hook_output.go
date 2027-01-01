@@ -45,13 +45,20 @@ func (d *Deployer) secrets() []string {
 	return values
 }
 
+// hideUserinfo is for output that goes into the log: git repeats a token that stands
+// in the remote URL. Result.output stays as it is, because hookOutput first looks for
+// whole secrets, which a hidden part would keep it from finding.
+func hideUserinfo(s string) string {
+	return urlUserinfo.ReplaceAllString(s, "://"+redacted+"@")
+}
+
 // hookOutput returns the end of output for the failure hook, without secrets. It
 // removes them before it cuts, so that the cut cannot leave half of one.
 func hookOutput(output string, secrets []string) string {
 	for _, s := range secrets {
 		output = strings.ReplaceAll(output, s, redacted)
 	}
-	output = urlUserinfo.ReplaceAllString(output, "://"+redacted+"@")
+	output = hideUserinfo(output)
 	output = strings.TrimSpace(strings.ToValidUTF8(strings.ReplaceAll(output, "\x00", ""), ""))
 	if len(output) <= maxHookOutput {
 		return output

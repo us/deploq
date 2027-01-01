@@ -104,7 +104,7 @@ func GitFetch(ctx context.Context, dir, branch string) (string, error) {
 			return stderr, fmt.Errorf("git fetch: %w", err)
 		}
 		delay := fetchRetryDelays[attempt]
-		slog.Warn("git fetch failed, retrying", "dir", dir, "attempt", attempt+1, "retry_in", delay, "error", err, "output", strings.TrimSpace(stderr))
+		slog.Warn("git fetch failed, retrying", "dir", dir, "attempt", attempt+1, "retry_in", delay, "error", err, "output", hideUserinfo(strings.TrimSpace(stderr)))
 		select {
 		case <-ctx.Done():
 			return stderr, fmt.Errorf("git fetch: %w", err)

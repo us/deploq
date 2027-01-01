@@ -1,13 +1,17 @@
 package deploy
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/us/deploq/internal/config"
 )
 
 // fakeGit puts a git on PATH that fails `fails` times with stderr, then succeeds,
@@ -87,5 +91,22 @@ func TestGitFetch_StopsWhenContextEnds(t *testing.T) {
 	}
 	if time.Since(start) > 10*time.Second || calls() != 1 {
 		t.Fatalf("want one run and a prompt return, got %d runs in %s", calls(), time.Since(start))
+	}
+}
+
+func TestDeploy_LogHidesATokenInTheRemoteURL(t *testing.T) {
+	var log bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	// The second line makes it retry, which has a log line of its own.
+	fakeGit(t, 100, "fatal: could not read Password for 'https://hunter22@github.com'\nConnection reset")
+
+	p := &config.ProjectConfig{Path: t.TempDir(), Branch: "main"}
+	if r := New(&config.Config{}).DeploySync(context.Background(), "p", p); r.Step != "git_fetch" {
+		t.Fatalf("step = %s, want git_fetch", r.Step)
+	}
+	if s := log.String(); strings.Contains(s, "hunter22") || strings.Count(s, "could not read Password") != 3 {
+		t.Fatalf("want git's message three times without the token, got:\n%s", s)
 	}
 }
