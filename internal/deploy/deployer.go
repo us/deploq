@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -78,10 +79,18 @@ func (d *Deployer) Deploy(projectName string, project *config.ProjectConfig, sha
 		return true, false
 	}
 	if !acquired {
+		markPending := func() bool { return d.locker.MarkPending(projectName, sha) }
+		// A release event has no SHA. Where pushes deploy too, the push of its
+		// commit has its own request, so a second deploy would add nothing, and it
+		// would take the branch tip past the CI gate. Without pushes, the release
+		// is the only request for its commit.
+		if sha == "" && !slices.Contains(project.Trigger, "push") {
+			markPending = func() bool { return d.locker.MarkPendingTip(projectName) }
+		}
 		// A deploy is in progress — coalesce this request onto it rather than
 		// dropping it. MarkPending can only fail if the slot freed in the race
 		// window since TryAcquire; retry once to start a fresh deploy then.
-		if d.locker.MarkPending(projectName, sha) {
+		if markPending() {
 			slog.Info("deploy in progress; coalesced (will redeploy latest)", "project", projectName, "sha", sha)
 			return false, true
 		}
@@ -92,7 +101,7 @@ func (d *Deployer) Deploy(projectName string, project *config.ProjectConfig, sha
 		if !acquired {
 			// Lost the retry race to another goroutine that just acquired; it
 			// will pick up our pending flag. Treat as coalesced.
-			d.locker.MarkPending(projectName, sha)
+			markPending()
 			return false, true
 		}
 	}
