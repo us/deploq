@@ -131,21 +131,21 @@ func (l *ProjectLocker) FinishOrRerun(project, deployedSHA string, success bool)
 }
 
 func started(sha string) Running {
-	return Running{SHA: sha, Step: "starting", Since: time.Now()}
+	return Running{Commit: sha, Phase: "starting", Since: time.Now()}
 }
 
-// SetStep records what the running deploy does now.
-func (l *ProjectLocker) SetStep(project, step string) {
+// SetPhase records what the running deploy does now.
+func (l *ProjectLocker) SetPhase(project, phase string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.get(project).current.Step = step
+	l.get(project).current.Phase = phase
 }
 
-// SetSHA records the commit that the running deploy has found in the project folder.
-func (l *ProjectLocker) SetSHA(project, sha string) {
+// SetCommit records the commit that the running deploy has found in the project folder.
+func (l *ProjectLocker) SetCommit(project, sha string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.get(project).current.SHA = sha
+	l.get(project).current.Commit = sha
 }
 
 // Activity returns the running and the waiting deploy of a project, nil if there
@@ -160,13 +160,13 @@ func (l *ProjectLocker) Activity(project string) (*Running, *Waiting) {
 	}
 	running := pl.current
 	pending := pl.pendingSHA
-	if pending == running.SHA {
+	if pending == running.Commit {
 		pending = ""
 	}
 	if pending == "" && !pl.pendingTip {
 		return &running, nil
 	}
-	return &running, &Waiting{SHA: pending}
+	return &running, &Waiting{Commit: pending}
 }
 
 // LastSHA returns the last successfully deployed SHA for a project.

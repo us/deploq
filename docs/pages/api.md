@@ -25,7 +25,7 @@ Trigger a deploy for the named project.
 
 ## GET /status/{project}
 
-Returns the last finished deploy since deploq started. It needs no login, so do not expose it to the internet if project names or errors are private.
+Returns the last finished deploy since deploq started. It needs no login, so do not expose it to the internet if project names, errors, or the time and commit of your deploys are private.
 
 ```json
 {
@@ -43,18 +43,19 @@ Two more fields are there only while a deploy runs or waits:
 {
   "status": "no deploys yet",
   "running": {
-    "sha": "abc1234...",
-    "step": "deploy_command",
+    "commit": "abc1234...",
+    "phase": "deploy_command",
     "since": "2026-03-15T14:30:00Z"
   },
   "waiting": {
-    "sha": "def5678..."
+    "commit": "def5678..."
   }
 }
 ```
 
-- `running.step` is one of the [steps](failure-hooks.md#environment-variables), `starting` at the very beginning, or `on_failure` while the hook runs.
-- `waiting` starts when the running deploy ends. An empty `sha` means the newest commit of the branch.
+- `running.commit` is empty if the request named no commit, as a release does, until the project folder is updated.
+- `running.phase` is one of the [steps](failure-hooks.md#environment-variables), `starting` at the very beginning, or `on_failure` while the hook runs.
+- `waiting` starts when the running deploy ends. An empty `commit` means the newest commit of the branch.
 
 ## GET /health
 

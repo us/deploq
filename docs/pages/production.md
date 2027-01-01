@@ -35,10 +35,10 @@ sudo systemctl enable --now deploq
 
 The user must be able to fetch each project's `origin`. Membership in the `docker` group is as powerful as root on that server.
 
-Before you stop or restart the service, check that no deploy runs, because systemd stops it too. This prints nothing when it is safe:
+Before you stop or restart the service, check that no deploy runs, because systemd stops it too. From v0.1.2 on, this prints nothing when it is safe, and an error when the server or the project name is wrong:
 
 ```bash
-curl -sS http://localhost:9090/status/my-app | grep -o '"running":.*'
+curl -fsS http://localhost:9090/status/my-app | grep -o '"running":.*'
 ```
 
 Do this for each project.

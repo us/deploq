@@ -11,18 +11,21 @@ type Report struct {
 	Waiting *Waiting `json:"waiting,omitempty"`
 }
 
-// Running is the deploy that runs now. SHA is the requested commit until the
-// project folder is updated, then the commit in it; "" if none was named.
+// Running is the deploy that runs now. Commit is the requested one until the
+// project folder is updated, then the one in it; "" if none was named.
+//
+// The names are not sha and step: scripts search the answer for those with grep,
+// and would take a running deploy for a finished one.
 type Running struct {
-	SHA   string    `json:"sha"`
-	Step  string    `json:"step"`
-	Since time.Time `json:"since"`
+	Commit string    `json:"commit"`
+	Phase  string    `json:"phase"`
+	Since  time.Time `json:"since"`
 }
 
-// Waiting is the deploy that starts after the running one. SHA "" stands for the
-// newest commit of the branch.
+// Waiting is the deploy that starts after the running one. Commit "" stands for
+// the newest commit of the branch.
 type Waiting struct {
-	SHA string `json:"sha"`
+	Commit string `json:"commit"`
 }
 
 // Report returns the state of a project.

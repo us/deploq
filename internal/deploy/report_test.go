@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,10 +15,10 @@ import (
 func report(t *testing.T, d *Deployer) (answer struct {
 	Status, SHA, Step string
 	Running           *struct {
-		SHA, Step string
-		Since     time.Time
+		Commit, Phase string
+		Since         time.Time
 	}
-	Waiting *struct{ SHA string }
+	Waiting *struct{ Commit string }
 }) {
 	t.Helper()
 	b, err := json.Marshal(d.Report("p"))
@@ -26,6 +27,10 @@ func report(t *testing.T, d *Deployer) (answer struct {
 	}
 	if err := json.Unmarshal(b, &answer); err != nil {
 		t.Fatal(err)
+	}
+	// A script that greps for "sha" or "step" must find the finished deploy only.
+	if want := min(1, len(answer.SHA)); strings.Count(string(b), `"sha"`) != want || strings.Count(string(b), `"step"`) != want {
+		t.Errorf("sha or step is not only that of the finished deploy: %s", b)
 	}
 	return answer
 }
@@ -50,7 +55,7 @@ func TestReport_ShowsTheRunningAndTheWaitingDeploy(t *testing.T) {
 	if got.Status != "no deploys yet" || got.Running == nil || got.Waiting != nil {
 		t.Fatalf("during the first deploy: %+v", got)
 	}
-	if got.Running.SHA != first || got.Running.Step != "deploy_command" || got.Running.Since.Before(start) || got.Running.Since.After(time.Now()) {
+	if got.Running.Commit != first || got.Running.Phase != "deploy_command" || got.Running.Since.Before(start) || got.Running.Since.After(time.Now()) {
 		t.Errorf("running = %+v, want %s at deploy_command since now", *got.Running, first)
 	}
 
@@ -61,7 +66,7 @@ func TestReport_ShowsTheRunningAndTheWaitingDeploy(t *testing.T) {
 
 	second := r.push()
 	d.Deploy("p", p, second)
-	if got := report(t, d); got.Waiting == nil || got.Waiting.SHA != second || got.Running == nil || got.Running.SHA != first {
+	if got := report(t, d); got.Waiting == nil || got.Waiting.Commit != second || got.Running == nil || got.Running.Commit != first {
 		t.Errorf("with a second commit sent: %+v, want %s running and %s waiting", got, first, second)
 	}
 
@@ -82,7 +87,7 @@ func TestReport_BranchTipWaitsWithoutACommit(t *testing.T) {
 	d.Deploy("p", p, "")
 	waitForRuns(t, runs, 1)
 	d.Deploy("p", p, "")
-	if got := report(t, d); got.Running == nil || got.Running.SHA != tip || got.Waiting == nil || got.Waiting.SHA != "" {
+	if got := report(t, d); got.Running == nil || got.Running.Commit != tip || got.Waiting == nil || got.Waiting.Commit != "" {
 		t.Errorf("%+v, want %s running and a waiting deploy without a commit", got, tip)
 	}
 	release()
@@ -101,8 +106,8 @@ func TestReport_FailureHookIsPartOfTheRun(t *testing.T) {
 	d.Deploy("p", p, sha)
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		got := report(t, d)
-		if got.Running != nil && got.Running.Step == "on_failure" {
-			if got.Step != "deploy_command" || got.Running.SHA != sha {
+		if got.Running != nil && got.Running.Phase == "on_failure" {
+			if got.Step != "deploy_command" || got.Running.Commit != sha {
 				t.Errorf("during the hook: %+v", got)
 			}
 			break
