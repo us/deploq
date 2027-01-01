@@ -4,8 +4,8 @@
 
 1. Go to repo **Settings → Webhooks → Add webhook**
 2. **Payload URL**: `https://deploy.example.com/webhook/my-app`
-3. **Content type**: `application/json`
-4. **Secret**: same as your `DEPLOQ_SECRET_MY_APP`
+3. **Content type**: `application/json` (GitHub's default is the form type, which deploq refuses)
+4. **Secret**: the value of the variable that your project's `secret` names
 5. **Events**: Select `push` and/or `Releases` (matching your `trigger` config)
 
 ## Verification

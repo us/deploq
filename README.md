@@ -1,7 +1,7 @@
 <p align="center">
   <img src="docs/images/hero.jpg" height="120" alt="deploq" />
 </p>
-<p align="center">Lightweight webhook deploy tool for Docker Compose. Single binary, zero dependencies.</p>
+<p align="center">Lightweight webhook deploy tool for Docker Compose. Single binary, needs only git and docker.</p>
 <p align="center">
   <a href="https://github.com/us/deploq/releases"><img src="https://img.shields.io/github/v/release/us/deploq" alt="Release"></a>
   <a href="https://github.com/us/deploq/actions"><img src="https://img.shields.io/github/actions/workflow/status/us/deploq/ci.yml?branch=main" alt="CI"></a>
@@ -45,7 +45,7 @@ Most deploy tools are either too complex (Kubernetes, Ansible) or too fragile (b
 - **Failure hooks** — run shell commands on deploy failure (Slack, email, etc.)
 - **Deploy status API** — `/status/{project}` returns last deploy result
 - **Concurrent safety** — per-project locking, duplicate SHA detection
-- **Graceful shutdown** — waits for active deploys with timeout
+- **Graceful shutdown**: waits up to 5 minutes for a running deploy, [not under systemd](docs/pages/production.md)
 
 ## Quick Start
 
@@ -58,11 +58,12 @@ chmod +x deploq && sudo mv deploq /usr/local/bin/
 go install github.com/us/deploq/cmd/deploq@latest
 
 # Generate config & start
-deploq init
-export DEPLOQ_SECRET_MY_APP="your-secret-here-min-16-chars"
+deploq init          # prints the lines that set your project's secret: run them
 deploq validate
 deploq serve
 ```
+
+The server needs `git` and, unless you set `deploy_command`, `docker compose`. The project folder is a git clone whose `origin` the user running deploq can fetch.
 
 ## Configuration
 
@@ -76,13 +77,18 @@ projects:
     secret: "${DEPLOQ_SECRET_BACKEND}"
     compose_file: docker-compose.prod.yml  # default: docker-compose.yml
     deploy_timeout: 15m                     # default: 15m
-    trigger: [push, release]               # default: [push]
-    on_failure: "curl -s -X POST ${SLACK_WEBHOOK} -d '{\"text\":\"Deploy failed: $DEPLOQ_PROJECT\"}'"
-    require_status_checks: true            # default: false
-    status_check_max_wait: 10m             # default: 5m
+    trigger: [push]                         # push and/or release, default: [push]
+    require_status_checks: true             # default: false, needs DEPLOQ_GITHUB_TOKEN
+    required_check_names: [build, test]     # the GitHub check runs that must pass
+    status_check_max_wait: 10m              # default: 5m
+    on_failure: |
+      curl -s -X POST "${SLACK_WEBHOOK}" -H 'Content-Type: application/json' \
+        -d "{\"text\":\"Deploy of $DEPLOQ_PROJECT failed at $DEPLOQ_STEP\"}"
 ```
 
-Secrets use `${ENV_VAR}` interpolation — never stored in plaintext.
+`$VAR` and `${VAR}` are replaced by environment variables when the config is loaded, so secrets stay out of the file. Write `$$` for a plain `$`. `DEPLOQ_PROJECT`, `DEPLOQ_SHA`, `DEPLOQ_STEP` and `DEPLOQ_ERROR` are left for your commands, which get them from deploq.
+
+Use `deploy_command` to run your own script in place of `docker compose build` and `up -d`. All settings: [Configuration](docs/pages/configuration.md).
 
 Set `DEPLOQ_GITHUB_TOKEN` when using `require_status_checks`.
 
@@ -102,12 +108,12 @@ webhook received
   → check event type filter (push/release/ping)
   → check branch filter (skipped for release events)
   → check duplicate SHA
-  → acquire project lock (non-blocking, returns 409 if busy)
+  → a deploy is running: answer 202 "coalesced", then deploy the newest commit if it is another one
   → wait for CI status checks (if enabled)
   → git fetch origin <branch>
-  → git reset --hard origin/<branch>
+  → git reset --hard origin/<branch> (with CI status checks: the checked commit)
   → docker compose build
-  → docker compose up -d
+  → docker compose up -d (or your deploy_command in place of both)
   → on failure: run on_failure hook (if configured)
 ```
 
@@ -161,7 +167,11 @@ EOF
 echo "DEPLOQ_SECRET_MY_APP=$(openssl rand -hex 20)" | sudo tee /etc/deploq/env
 sudo chmod 600 /etc/deploq/env
 
-sudo cp scripts/deploq.service /etc/systemd/system/
+sudo useradd --system --create-home --groups docker deploy
+sudo mkdir -p /opt/deploq
+sudo curl -fsSL https://raw.githubusercontent.com/us/deploq/main/scripts/deploq.service \
+  -o /etc/systemd/system/deploq.service
+sudo systemctl daemon-reload
 sudo systemctl enable --now deploq
 ```
 

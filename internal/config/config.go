@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -80,8 +81,18 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("parsing yaml: %w", err)
 	}
 
+	for _, key := range unknownKeys(string(data)) {
+		slog.Warn("ignoring unknown config key", "config", path, "key", key)
+	}
+
 	// Apply defaults
-	for _, p := range cfg.Projects {
+	for name, p := range cfg.Projects {
+		if p == nil {
+			return nil, fmt.Errorf("project %q has no settings", name)
+		}
+		if v := hookVarOutsideCommands(*p); v != "" {
+			return nil, fmt.Errorf("project %q: required environment variable not set: %s (deploq sets it only for on_failure and deploy_command)", name, v)
+		}
 		if p.ComposeFile == "" {
 			p.ComposeFile = DefaultComposeFile
 		}
@@ -172,20 +183,61 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// interpolateEnv replaces ${VAR} patterns with environment variable values.
-// Returns an error if any referenced variable is not set.
+// unknownKeys lists the keys that no setting has, as "line 5: field on_falure
+// not found ...". They are reported and not rejected: a server that starts today
+// must still start. It reads the text before the variables are replaced, so that a
+// secret can never stand in the warning.
+func unknownKeys(text string) []string {
+	dec := yaml.NewDecoder(strings.NewReader(text))
+	dec.KnownFields(true)
+	var typeErr *yaml.TypeError
+	if !errors.As(dec.Decode(&Config{}), &typeErr) {
+		return nil
+	}
+	// The other errors are about variables: "${TIMEOUT}" is not a duration yet.
+	return slices.DeleteFunc(typeErr.Errors, func(e string) bool {
+		return !strings.Contains(e, " not found in type ")
+	})
+}
+
+// hookVars are set by deploq itself for on_failure and deploy_command. Each is
+// named in full: with a DEPLOQ_ prefix a forgotten DEPLOQ_SECRET_X would pass as
+// written, and the secret would be a text that everybody can guess.
+var hookVars = []string{"DEPLOQ_PROJECT", "DEPLOQ_SHA", "DEPLOQ_STEP", "DEPLOQ_ERROR"}
+
+// hookVarOutsideCommands returns a hook variable that was left as written in a
+// setting no shell ever expands, such as secret or path.
+func hookVarOutsideCommands(p ProjectConfig) string {
+	p.OnFailure, p.DeployCommand = "", ""
+	settings := fmt.Sprint(p)
+	for _, v := range hookVars {
+		if strings.Contains(settings, "${"+v+"}") {
+			return v
+		}
+	}
+	return ""
+}
+
+// interpolateEnv replaces $VAR and ${VAR} with environment variable values, and
+// $$ with $. Returns an error if a referenced variable is not set, except for the
+// hookVars, which stay as written for the shell that runs the command.
 func interpolateEnv(s string) (string, error) {
 	var missing []string
 	result := os.Expand(s, func(key string) string {
-		val, ok := os.LookupEnv(key)
-		if !ok {
-			missing = append(missing, key)
-			return ""
+		if val, ok := os.LookupEnv(key); ok {
+			return val
 		}
-		return val
+		if key == "$" {
+			return "$"
+		}
+		if slices.Contains(hookVars, key) {
+			return "${" + key + "}"
+		}
+		missing = append(missing, key)
+		return ""
 	})
 	if len(missing) > 0 {
-		return "", fmt.Errorf("required environment variables not set: %s", strings.Join(missing, ", "))
+		return "", fmt.Errorf("required environment variables not set: %s (write $$ for a plain $)", strings.Join(missing, ", "))
 	}
 	return result, nil
 }

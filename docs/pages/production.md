@@ -19,10 +19,23 @@ EOF
 echo "DEPLOQ_SECRET_MY_APP=$(openssl rand -hex 20)" | sudo tee /etc/deploq/env
 sudo chmod 600 /etc/deploq/env
 
+# Create the user and folder that the service uses
+sudo useradd --system --create-home --groups docker deploy
+sudo mkdir -p /opt/deploq
+
+# Clone the project as that user
+sudo -u deploy git clone https://github.com/you/my-app.git /home/deploy/my-app
+
 # Install service
-sudo cp scripts/deploq.service /etc/systemd/system/
+sudo curl -fsSL https://raw.githubusercontent.com/us/deploq/main/scripts/deploq.service \
+  -o /etc/systemd/system/deploq.service
+sudo systemctl daemon-reload
 sudo systemctl enable --now deploq
 ```
+
+The user must be able to fetch each project's `origin`. Membership in the `docker` group is as powerful as root on that server.
+
+Look at the log before you stop or restart the service: systemd also stops a running deploy.
 
 ## Reverse Proxy (Caddy)
 
@@ -54,7 +67,7 @@ server {
         proxy_pass http://127.0.0.1:9090;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_for_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
 }
 ```

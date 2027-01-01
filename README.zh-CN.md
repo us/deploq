@@ -1,7 +1,7 @@
 <p align="center">
   <img src="docs/images/hero.jpg" height="120" alt="deploq" />
 </p>
-<p align="center">轻量级 Docker Compose 项目 Webhook 部署工具。单一二进制文件，零依赖。</p>
+<p align="center">轻量级 Docker Compose 项目 Webhook 部署工具。单一二进制文件，只需 git 和 docker。</p>
 <p align="center">
   <a href="https://github.com/us/deploq/releases"><img src="https://img.shields.io/github/v/release/us/deploq" alt="Release"></a>
   <a href="https://github.com/us/deploq/actions"><img src="https://img.shields.io/github/actions/workflow/status/us/deploq/ci.yml?branch=main" alt="CI"></a>
@@ -58,11 +58,12 @@ chmod +x deploq && sudo mv deploq /usr/local/bin/
 go install github.com/us/deploq/cmd/deploq@latest
 
 # 生成配置并启动
-deploq init
-export DEPLOQ_SECRET_MY_APP="your-secret-here-min-16-chars"
+deploq init          # 会输出设置项目密钥的 export 命令，请执行它
 deploq validate
 deploq serve
 ```
+
+服务器需要 `git`，未设置 `deploy_command` 时还需要 `docker compose`。项目目录是一个 git 克隆，运行 deploq 的用户须能拉取其 `origin`。
 
 ## 配置
 
@@ -76,13 +77,18 @@ projects:
     secret: "${DEPLOQ_SECRET_BACKEND}"
     compose_file: docker-compose.prod.yml  # 默认: docker-compose.yml
     deploy_timeout: 15m                     # 默认: 15m
-    trigger: [push, release]               # 默认: [push]
-    on_failure: "curl -s -X POST ${SLACK_WEBHOOK} -d '{\"text\":\"部署失败: $DEPLOQ_PROJECT\"}'"
-    require_status_checks: true            # 默认: false
-    status_check_max_wait: 10m             # 默认: 5m
+    trigger: [push]                         # push 和/或 release，默认: [push]
+    require_status_checks: true             # 默认: false，需要 DEPLOQ_GITHUB_TOKEN
+    required_check_names: [build, test]     # 必须通过的 GitHub check run 名称
+    status_check_max_wait: 10m              # 默认: 5m
+    on_failure: |
+      curl -s -X POST "${SLACK_WEBHOOK}" -H 'Content-Type: application/json' \
+        -d "{\"text\":\"部署失败: $DEPLOQ_PROJECT ($DEPLOQ_STEP)\"}"
 ```
 
-密钥使用 `${ENV_VAR}` 插值 — 绝不以明文存储。
+加载配置时，`$VAR` 和 `${VAR}` 会替换为环境变量，因此密钥不必写入文件。需要普通的 `$` 时请写 `$$`。`DEPLOQ_PROJECT`、`DEPLOQ_SHA`、`DEPLOQ_STEP` 和 `DEPLOQ_ERROR` 会保留给你的命令，由 deploq 提供。
+
+使用 `deploy_command` 可运行自己的脚本，代替 `docker compose build` 和 `up -d`。全部设置见 [Configuration](docs/pages/configuration.md)。
 
 使用 `require_status_checks` 时需设置 `DEPLOQ_GITHUB_TOKEN` 环境变量。
 
@@ -102,12 +108,12 @@ projects:
   → 检查事件类型过滤器（push/release/ping）
   → 检查分支过滤器（release 事件跳过）
   → 检查重复 SHA
-  → 获取项目锁（非阻塞，忙时返回 409）
+  → 若正在部署：返回 202 "coalesced"，结束后若有新提交则部署最新的提交
   → 等待 CI 状态检查（如已启用）
   → git fetch origin <branch>
-  → git reset --hard origin/<branch>
+  → git reset --hard origin/<branch>（启用 CI 状态检查时为已检查的提交）
   → docker compose build
-  → docker compose up -d
+  → docker compose up -d（或以 deploy_command 代替两者）
   → 失败时：运行 on_failure 钩子（如已配置）
 ```
 
@@ -161,7 +167,11 @@ EOF
 echo "DEPLOQ_SECRET_MY_APP=$(openssl rand -hex 20)" | sudo tee /etc/deploq/env
 sudo chmod 600 /etc/deploq/env
 
-sudo cp scripts/deploq.service /etc/systemd/system/
+sudo useradd --system --create-home --groups docker deploy
+sudo mkdir -p /opt/deploq
+sudo curl -fsSL https://raw.githubusercontent.com/us/deploq/main/scripts/deploq.service \
+  -o /etc/systemd/system/deploq.service
+sudo systemctl daemon-reload
 sudo systemctl enable --now deploq
 ```
 

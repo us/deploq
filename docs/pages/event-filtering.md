@@ -19,7 +19,7 @@ projects:
 
 ## Ping Events
 
-GitHub sends a `ping` event when a webhook is first created. deploq responds with `200 {"status":"pong"}` automatically.
+GitHub sends a `ping` event when a webhook is first created. deploq answers `200 {"status":"pong"}`, or 400 if the webhook's content type is not `application/json`.
 
 ## Branch Filtering
 
