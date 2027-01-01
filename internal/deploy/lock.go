@@ -10,9 +10,9 @@ import "sync"
 // Model: at most one deploy runs per project (`running`). A webhook that can't
 // acquire records its SHA in `pendingSHA` instead of being dropped; when the
 // running deploy finishes it reruns ONLY if that pending SHA differs from the
-// one just deployed (i.e. origin/main actually advanced). N piled-up webhooks
-// therefore collapse to one final deploy of the newest commit — only the last
-// one matters — while pure duplicate deliveries of the same commit do NOT
+// one just deployed (i.e. origin/main actually advanced) or one more deploy of
+// the branch tip was requested. N piled-up webhooks therefore collapse to one
+// final deploy of the newest commit (only the last one matters), while pure duplicate deliveries of the same commit do NOT
 // trigger a redundant rebuild.
 type ProjectLocker struct {
 	mu    sync.Mutex
@@ -22,6 +22,7 @@ type ProjectLocker struct {
 type projectLock struct {
 	running    bool   // a deploy currently owns the single-flight slot
 	pendingSHA string // newest SHA requested while running ("" = none)
+	pendingTip bool   // one more deploy of the branch tip was requested while running
 	lastSHA    string // last SHA deployed successfully (duplicate suppression)
 }
 
@@ -67,9 +68,9 @@ func (l *ProjectLocker) TryAcquire(project, sha string) (acquired, duplicate boo
 }
 
 // MarkPending records the SHA of a newer deploy request that arrived while one
-// is running (newest wins). Returns false if no deploy is actually running (a
-// slot freed in the race window between a failed TryAcquire and this call) so
-// the caller can retry.
+// is running (newest wins). An empty SHA (a release event) never replaces a
+// queued one. Returns false if no deploy is actually running (a slot freed in the
+// race window between a failed TryAcquire and this call) so the caller can retry.
 func (l *ProjectLocker) MarkPending(project, sha string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -77,17 +78,33 @@ func (l *ProjectLocker) MarkPending(project, sha string) bool {
 	if !pl.running {
 		return false
 	}
-	pl.pendingSHA = sha
+	if sha != "" {
+		pl.pendingSHA = sha
+	}
+	return true
+}
+
+// MarkPendingTip is MarkPending for a request that has no SHA and that no push
+// stands for: it asks for one more deploy of the branch tip.
+func (l *ProjectLocker) MarkPendingTip(project string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	pl := l.get(project)
+	if !pl.running {
+		return false
+	}
+	pl.pendingTip = true
 	return true
 }
 
 // FinishOrRerun records a deploy's outcome and reports whether to immediately
-// redeploy the pending commit. It reruns ONLY when a pending SHA was recorded
-// that differs from the one just deployed — i.e. origin/main actually advanced;
-// a duplicate delivery of the same commit clears pending without a redundant
-// rebuild. On rerun it keeps the slot owned by the caller and returns the SHA
-// to deploy next; otherwise it releases the slot. lastSHA is recorded only on
-// success, so a failed deploy can be retried with the same SHA.
+// redeploy. It reruns when a pending SHA was recorded that differs from the one
+// just deployed (i.e. origin/main actually advanced), or when a deploy of the
+// branch tip was requested (MarkPendingTip), which has no SHA to compare. A
+// duplicate delivery of the same commit clears pending without a redundant
+// rebuild. On rerun it keeps the slot owned by the caller and returns the SHA to
+// deploy next ("" = the branch tip); otherwise it releases the slot. lastSHA is
+// recorded only on success, so a failed deploy can be retried with the same SHA.
 func (l *ProjectLocker) FinishOrRerun(project, deployedSHA string, success bool) (nextSHA string, rerun bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -95,9 +112,12 @@ func (l *ProjectLocker) FinishOrRerun(project, deployedSHA string, success bool)
 	if success && deployedSHA != "" {
 		pl.lastSHA = deployedSHA
 	}
-	pending := pl.pendingSHA
-	pl.pendingSHA = ""
-	if pending != "" && pending != deployedSHA {
+	pending, tip := pl.pendingSHA, pl.pendingTip
+	pl.pendingSHA, pl.pendingTip = "", false
+	if pending == deployedSHA {
+		pending = ""
+	}
+	if pending != "" || tip {
 		return pending, true // keep running == true; caller loops on `pending`
 	}
 	pl.running = false

@@ -264,3 +264,50 @@ func TestLastSHA_NotRecordedOnFailure(t *testing.T) {
 		t.Errorf("LastSHA should be empty after failed deploy, got %q", sha)
 	}
 }
+
+// "" is a release event of a project that also deploys pushes, "tip" one of a
+// project that does not. Neither may erase a queued push.
+func TestFinishOrRerun_RequestWithoutSHA(t *testing.T) {
+	tests := []struct {
+		name    string
+		pending []string
+		next    string
+		rerun   bool
+	}{
+		{"release alone", []string{""}, "", false},
+		{"push then release", []string{"sha-b", ""}, "sha-b", true},
+		{"tip alone", []string{"tip"}, "", true},
+		{"push then tip", []string{"sha-b", "tip"}, "sha-b", true},
+		{"same commit and tip", []string{"sha-a", "tip"}, "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := NewLocker()
+			if l.MarkPendingTip("p") {
+				t.Fatal("MarkPendingTip should fail when nothing runs")
+			}
+			l.TryAcquire("p", "sha-a")
+			for _, sha := range tt.pending {
+				ok := false
+				if sha == "tip" {
+					ok = l.MarkPendingTip("p")
+				} else {
+					ok = l.MarkPending("p", sha)
+				}
+				if !ok {
+					t.Fatal("marking should succeed while running")
+				}
+			}
+			next, rerun := l.FinishOrRerun("p", "sha-a", true)
+			if next != tt.next || rerun != tt.rerun {
+				t.Fatalf("FinishOrRerun = (%q, %v), want (%q, %v)", next, rerun, tt.next, tt.rerun)
+			}
+			if !rerun {
+				return
+			}
+			if again, rerun := l.FinishOrRerun("p", next, true); rerun {
+				t.Errorf("one batch of requests caused a second rerun of %q", again)
+			}
+		})
+	}
+}
