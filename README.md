@@ -17,18 +17,13 @@
 
 ## What's New
 
-### [0.1.3](https://github.com/us/deploq/compare/v0.1.2...v0.1.3) (2027-01-01)
-
-
-#### Features
-
-* **deploy:** let a deploy that ran out of time clean up ([09ced62](https://github.com/us/deploq/commit/09ced62178bb82622fba2b689dc679a8cb57a95e))
+### [0.1.4](https://github.com/us/deploq/compare/v0.1.3...v0.1.4) (2027-01-01)
 
 
 #### Bug Fixes
 
-* **deploy:** keep a deploy that ends right at its limit a success ([3d31759](https://github.com/us/deploq/commit/3d31759793a4738826201be359b6fa09e44bbcef))
-* **server:** start no new deploy after the stop signal ([3930f52](https://github.com/us/deploq/commit/3930f52956eac8b4b43a65581ad4beb9e63b55e0))
+* **deploy:** hide a token that git repeats from the remote URL ([b235746](https://github.com/us/deploq/commit/b23574612ea3bccbb5c1ba178b53a7af8f26a927))
+* **github:** keep the CI gate working through dots and outages ([feab623](https://github.com/us/deploq/commit/feab623a6191b728db7aa08eb7bca379239e9490))
 
 [Full changelog](CHANGELOG.md)
 
