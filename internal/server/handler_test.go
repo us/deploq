@@ -445,10 +445,14 @@ func TestHandleWebhook_BigRequestsWaitForASlotSmallOnesDoNot(t *testing.T) {
 	srv := New(cfg, deploy.New(cfg))
 	send := func(pad int) int {
 		body := `{"ref":"refs/heads/other","sha":"abc1234","pad":"` + strings.Repeat("x", pad) + `"}`
-		req := httptest.NewRequest("POST", "/webhook/test-app", strings.NewReader(body))
+		r := strings.NewReader(body)
+		req := httptest.NewRequest("POST", "/webhook/test-app", r)
 		req.Header.Set("X-Deploq-Token", cfg.Projects["test-app"].Secret)
 		w := httptest.NewRecorder()
 		srv.httpServer.Handler.ServeHTTP(w, req)
+		if w.Code == http.StatusServiceUnavailable && r.Len() != len(body) {
+			t.Error("a refused request was read into memory")
+		}
 		return w.Code
 	}
 	for range cap(srv.bigBodies) {

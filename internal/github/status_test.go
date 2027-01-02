@@ -281,6 +281,7 @@ func TestWait_TransientErrorThenGreen(t *testing.T) {
 // An outage longer than three polls must not fail a good commit.
 func TestWait_OutageThenGreen(t *testing.T) {
 	answers := map[string]func(w http.ResponseWriter){
+		"500": func(w http.ResponseWriter) { w.WriteHeader(http.StatusInternalServerError) },
 		"502": func(w http.ResponseWriter) { w.WriteHeader(http.StatusBadGateway) },
 		"429": func(w http.ResponseWriter) { w.WriteHeader(http.StatusTooManyRequests) },
 		"403 without requests left": func(w http.ResponseWriter) {
@@ -360,5 +361,32 @@ func TestWait_RefusalGivesUp(t *testing.T) {
 		if n := calls.Load(); n != maxRefusals {
 			t.Errorf("%d: asked %d times, want %d", status, n, maxRefusals)
 		}
+	}
+}
+
+// Only refusals in a row end the wait: an outage or an answer between them starts
+// the count again.
+func TestWait_RefusalsNotInARowGoOn(t *testing.T) {
+	for name, between := range map[string]func(w http.ResponseWriter){
+		"outage": func(w http.ResponseWriter) { w.WriteHeader(http.StatusBadGateway) },
+		"answer": func(w http.ResponseWriter) { fmt.Fprint(w, crJSON(run("build", "in_progress", ""))) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch n := calls.Add(1); {
+				case n > 3*maxRefusals:
+					fmt.Fprint(w, crJSON(run("build", "completed", "success")))
+				case n%maxRefusals == 0:
+					between(w)
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer srv.Close()
+			if err := waitFast(testChecker("t", srv.URL), context.Background(), []string{"build"}, 30*time.Second); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
 	}
 }
