@@ -19,7 +19,7 @@ const (
 
 var (
 	secretEnvName = regexp.MustCompile(`(?i)(SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL|WEBHOOK|_KEY$|_DSN$)`)
-	urlUserinfo   = regexp.MustCompile(`://[^/\s@]+@`)
+	urlUserinfo   = regexp.MustCompile(`://[^/\s]+@`)
 )
 
 // secrets returns the values that must not leave the server in a notification:
