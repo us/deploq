@@ -68,7 +68,7 @@ func TestFailureHook_OutputShowsNoKnownSecret(t *testing.T) {
 	t.Setenv("LONG_TOKEN", "the-webhook-secret-and-more")
 
 	got := failingDeploy(t, `echo "login $REGISTRY_PASSWORD"; echo "$DEPLOY_KEY" | tr -d "\r "; echo "post $SLACK_WEBHOOK"
-echo "the-webhook-secret"; echo "$LONG_TOKEN"; echo "clone https://user:hunter2@example.com/a.git"; echo "cache: none"; exit 1`)
+echo "the-webhook-secret"; echo "$LONG_TOKEN"; echo "clone https://user:hunt@er2@example.com/a.git"; echo "cache: none"; exit 1`)
 
 	want := `login [REDACTED]
 [REDACTED]
@@ -92,5 +92,25 @@ func TestHookOutput(t *testing.T) {
 		if got := hookOutput(tt.in, nil); got != tt.want {
 			t.Errorf("%s: got %d bytes %.40q, want %d bytes %.40q", name, len(got), got, len(tt.want), tt.want)
 		}
+	}
+}
+
+func TestDeploy_LogHidesAPasswordInAURLOfACommand(t *testing.T) {
+	log := captureLog(t)
+	p := &config.ProjectConfig{
+		Path: newTestRepo(t).path, Branch: "main", DeployTimeout: time.Minute,
+		DeployCommand: "echo deploy https://user:hunter22@example.com/a.git; exit 1",
+		OnFailure:     "echo hook https://user:hunter22@example.com/b.git; exit 1",
+	}
+	New(&config.Config{}).runGuarded("p", p, "")
+
+	s := log()
+	for _, want := range []string{"deploy https://[REDACTED]@example.com/a.git", "hook https://[REDACTED]@example.com/b.git"} {
+		if !strings.Contains(s, `output="`+want) {
+			t.Errorf("the log has no output %q:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "hunter22") {
+		t.Errorf("the password is in the log:\n%s", s)
 	}
 }

@@ -324,7 +324,7 @@ func (d *Deployer) run(ctx context.Context, projectName string, project *config.
 // A non-zero exit code is a failed deploy (Step: "deploy_command").
 func (d *Deployer) runDeployCommand(ctx context.Context, projectName string, project *config.ProjectConfig, sha string) Result {
 	d.locker.SetPhase(projectName, "deploy_command")
-	slog.Info("deploy command", "project", projectName, "cmd", project.DeployCommand)
+	slog.Info("deploy command", "project", projectName, "cmd", hideUserinfo(project.DeployCommand))
 
 	cmd := exec.CommandContext(ctx, "sh", "-c", project.DeployCommand)
 	cmd.Dir = project.Path
@@ -351,7 +351,7 @@ func (d *Deployer) runDeployCommand(ctx context.Context, projectName string, pro
 		slog.Error("deploy command failed",
 			"project", projectName,
 			"sha", sha,
-			"output", output,
+			"output", hideUserinfo(output),
 		)
 		return Result{SHA: sha, Step: "deploy_command", Err: err, output: output}
 	} else if err != nil {
@@ -447,7 +447,7 @@ func (d *Deployer) runFailureHook(projectName string, project *config.ProjectCon
 		slog.Error("on_failure hook failed",
 			"project", projectName,
 			"error", err,
-			"output", out.String(),
+			"output", hideUserinfo(out.String()),
 		)
 	} else {
 		slog.Info("on_failure hook completed", "project", projectName)
