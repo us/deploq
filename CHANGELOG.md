@@ -2,6 +2,17 @@
 
 All notable changes to deploq are documented here.
 
+## [0.1.5](https://github.com/us/deploq/compare/v0.1.4...v0.1.5) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deploy:** hide passwords in URLs in the log of deploy commands ([5f8f1aa](https://github.com/us/deploq/commit/5f8f1aaf60d4ea7b3e5cf5d2d83add2730495fcb))
+* **deploy:** keep projects in one clone and manual deploys from failing ([48ecebe](https://github.com/us/deploq/commit/48ecebee7751c5bcb0cfe30be54cf9d605d6288d))
+* **deploy:** know the clone of a project folder behind a symlink ([2658b10](https://github.com/us/deploq/commit/2658b10d026c1f19b6a5f9b31446233fe431bc0d))
+* **webhook:** accept big pushes and release tags with + or @ ([80b6302](https://github.com/us/deploq/commit/80b630283f31bf40c15af997457567141be6bdf3))
+* **webhook:** skip release actions other than published ([8cc017d](https://github.com/us/deploq/commit/8cc017df44ceb44f2eff9fb31462beb6735591d3))
+
 ## [0.1.4](https://github.com/us/deploq/compare/v0.1.3...v0.1.4) (2027-01-01)
 
 
