@@ -184,9 +184,16 @@ func TestGitHub_ParseEvent_Release_NotPublished(t *testing.T) {
 	}`)
 
 	g := &GitHub{}
-	_, err := g.ParseEvent(body, "release")
-	if err == nil {
-		t.Error("expected error for non-published release action")
+	ev, err := g.ParseEvent(body, "release")
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	if ev.EventType != "release:created" {
+		t.Errorf("EventType = %q, want %q", ev.EventType, "release:created")
+	}
+
+	if _, err := g.ParseEvent([]byte(`{"release":{"tag_name":"v1.0.0"}}`), "release"); err == nil {
+		t.Error("expected error for a release without an action")
 	}
 }
 
