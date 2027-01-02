@@ -75,6 +75,26 @@ func TestDeploy_WaitForTheCloneEndsWithTheDeploy(t *testing.T) {
 	}
 }
 
+func TestDeploy_AProjectDoesNotWaitForTheBuildOfAnotherInItsClone(t *testing.T) {
+	r := newTestRepo(t)
+	slow, runs, release := heldDeploys(t, r, "true")
+	d := New(&config.Config{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		d.runGuarded("slow", slow, "")
+	}()
+	waitForRuns(t, runs, 1)
+
+	// Much less than the build of slow, which goes on until release.
+	p := &config.ProjectConfig{Path: r.path, Branch: "main", DeployCommand: "true", DeployTimeout: 5 * time.Second}
+	if res := d.runGuarded("p", p, ""); res.Err != nil {
+		t.Errorf("deploy failed at %s: %v", res.Step, res.Err)
+	}
+	release()
+	<-done
+}
+
 func TestFailureHook_NamesTheRequestedCommitWhenTheFetchFails(t *testing.T) {
 	fakeGit(t, 100, "fatal: couldn't find remote ref main")
 	seen := filepath.Join(t.TempDir(), "seen")
