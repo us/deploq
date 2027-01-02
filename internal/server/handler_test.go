@@ -279,6 +279,23 @@ func TestHandleWebhook_EventTypeNotConfigured(t *testing.T) {
 	}
 }
 
+func TestHandleWebhook_OtherReleaseActionsAreSkipped(t *testing.T) {
+	cfg := testConfig()
+	cfg.Projects["test-app"].Trigger = []string{"push", "release"}
+	srv := New(cfg, deploy.New(cfg))
+
+	body := []byte(`{"action":"created","release":{"tag_name":"v1.0.0","target_commitish":"main"}}`)
+	req := httptest.NewRequest("POST", "/webhook/test-app", bytes.NewReader(body))
+	req.Header.Set("X-GitHub-Event", "release")
+	req.Header.Set("X-Hub-Signature-256", signBody(body, cfg.Projects["test-app"].Secret))
+	w := httptest.NewRecorder()
+	srv.httpServer.Handler.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"skipped"`) {
+		t.Errorf("got %d %s, want 200 skipped", w.Code, w.Body)
+	}
+}
+
 func TestHandleStatus_UnknownProject(t *testing.T) {
 	cfg := testConfig()
 	deployer := deploy.New(cfg)

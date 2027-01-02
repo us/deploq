@@ -101,8 +101,13 @@ func (g *GitHub) parseReleaseEvent(body []byte) (Event, error) {
 		return Event{}, fmt.Errorf("parsing github release payload: %w", err)
 	}
 
+	if payload.Action == "" {
+		return Event{}, fmt.Errorf("missing action in release payload")
+	}
+	// GitHub sends one release as several actions. A type that no trigger can name
+	// makes the others skipped, not failed, deliveries.
 	if payload.Action != "published" {
-		return Event{}, fmt.Errorf("ignoring release action %q (only published supported)", payload.Action)
+		return Event{EventType: "release:" + payload.Action}, nil
 	}
 	if payload.Release.TagName == "" {
 		return Event{}, fmt.Errorf("missing tag_name in release payload")

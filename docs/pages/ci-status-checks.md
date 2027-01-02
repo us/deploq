@@ -23,6 +23,8 @@ projects:
 
 `required_check_names` are the names of the check runs as GitHub shows them on the commit. For GitHub Actions that is the job name. Only these checks count; any other check is ignored.
 
+Give each of these jobs a name that no other job has, also not in another workflow. Of several checks with the same name only the one that started last counts, so a green one can hide a red one.
+
 When a webhook arrives, deploq polls the GitHub check runs API:
 
 ```

@@ -16,7 +16,7 @@ Trigger a deploy for the named project.
 |--------|------|---------|
 | 202 | `{"status":"accepted","sha":"..."}` | Deploy started |
 | 202 | `{"status":"coalesced","reason":"..."}` | A deploy is running; when it ends, the newest commit is deployed if it is another one. The same commit is not tried again, even if its checks, build or deploy command fail |
-| 200 | `{"status":"skipped","reason":"..."}` | Skipped (branch mismatch, event type, commit already deployed) |
+| 200 | `{"status":"skipped","reason":"..."}` | Skipped (branch mismatch, event type, release action other than `published`, commit already deployed) |
 | 200 | `{"status":"pong"}` | Ping event |
 | 503 | `deploq is stopping, ...` | deploq was told to stop; send the webhook again after the restart |
 | 401 | `unauthorized` | Signature/token invalid |
@@ -24,7 +24,7 @@ Trigger a deploy for the named project.
 | 400 | `invalid project name` | Bad project name |
 | 503 | `too many big requests at once, ...` | Other requests over 1 MB are being read; send the webhook again |
 | 413 | `request body too large` | More than 25 MB, which GitHub never sends |
-| 400 | `invalid payload` | Not JSON, or an event or action that deploq does not handle |
+| 400 | `invalid payload` | Not JSON, a missing or invalid field, or an event that deploq does not handle |
 
 ## GET /status/{project}
 

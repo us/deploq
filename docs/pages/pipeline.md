@@ -23,6 +23,14 @@ Only one deploy per project runs at a time. Webhooks that arrive meanwhile get 2
 
 Projects can share one git clone: they take turns for steps 8 and 9. They do not wait for each other's build, so the other project can change the files during it, also to another `branch` or to a commit whose checks nobody waited for. Give each project its own clone if their `branch` or CI settings differ.
 
+## Submodules
+
+By default git does not update submodules in steps 8 and 9. If your project has some, do it in `deploy_command`. It does not read `compose_file`: name another file with `docker compose -f`.
+
+```yaml
+deploy_command: git submodule update --init --recursive && docker compose build && docker compose up -d
+```
+
 ## Duplicate Detection
 
 A webhook for the commit that was deployed last, successfully, gets 200 with `"status":"skipped"`. A commit whose deploy failed can be sent again, but only after that deploy has ended: sent while the same commit is being deployed, it is answered with 202 `coalesced` and starts no second try, even if the checks, the build or the deploy command then fail.
